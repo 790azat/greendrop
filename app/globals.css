@@ -326,3 +326,7 @@ button.mrow:hover, a.mrow:hover { background: #fafcfb; }
 .drawer .wallet-card .btn.sm { white-space: nowrap; padding-left: 6px; padding-right: 6px; font-size: 13px; }
 .dd-pad { padding: 14px; }
 .dd-pad .card { box-shadow: none; background: var(--bg); }
+/* let sticky children (the order pay bar) work once the dropdown has finished opening */
+.dd.open .dd-list > .in { animation: dd-unclip 0s .35s forwards; }
+@keyframes dd-unclip { to { overflow: visible; } }
+.shell.notabs .paybar { bottom: calc(12px + var(--safe-bottom)); }
