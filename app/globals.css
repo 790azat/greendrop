@@ -306,3 +306,13 @@ button.mrow:hover, a.mrow:hover { background: #fafcfb; }
 .switch.on::after { transform: translateX(18px); }
 .empty .big { display: flex; justify-content: center; margin-bottom: 10px; }
 
+
+/* dropdown that slides out from under a big .cta button */
+.dd { margin-bottom: 24px; border-radius: 22px; transition: box-shadow .25s; }
+.dd .cta { transition: border-radius .25s; }
+.dd.open { box-shadow: var(--shadow); }
+.dd.open .cta { border-radius: 22px 22px 0 0; box-shadow: none; }
+.dd-list { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .25s ease; background: var(--card); border-radius: 0 0 22px 22px; }
+.dd.open .dd-list { grid-template-rows: 1fr; border: 1px solid var(--line); border-top: 0; }
+.dd-list > .in { min-height: 0; overflow: hidden; }
+.dd-list > .in > * + * { border-top: 1px solid var(--line); }
