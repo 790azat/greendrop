@@ -480,6 +480,26 @@ function SettingsForm({ onSaved }: any) {
         </div>
       </div>
       <button className="btn lg" onClick={save}>{t('Сохранить настройки')}</button>
+
+      <div className="card stack" style={{ borderColor: 'var(--danger)' }}>
+        <b>{t('Опасная зона')}</b>
+        <div className="small muted">{t('Удаляет все заказы и их фото. Пользователи, балансы и подписки остаются. Отменить нельзя.')}</div>
+        <button
+          className="btn danger"
+          onClick={async () => {
+            if (prompt(t('Чтобы удалить все заказы, введите DELETE')) !== 'DELETE') return;
+            try {
+              const r = await api('/api/admin/orders', { body: { action: 'clearAll', confirm: 'DELETE' } });
+              toast(t('Удалено заказов: {n}', { n: r.deleted }));
+              onSaved?.();
+            } catch (e: any) {
+              toast(e.message);
+            }
+          }}
+        >
+          {t('Удалить все заказы')}
+        </button>
+      </div>
     </div>
   );
 }
