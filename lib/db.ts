@@ -194,12 +194,39 @@ async function init() {
       };
       await seedIfEmpty(rq);
       await seedDemoWallet(rq);
+      await runOnceMigrations(rq);
     })().catch((e) => {
       initPromise = null;
       throw e;
     });
   }
   return initPromise;
+}
+
+/**
+ * One-time data jobs. Each runs once per database: a marker row in `settings`
+ * (saved in the snapshot too) records that it ran.
+ */
+const ONCE: { key: string; run: (rq: (text: string, params?: any[]) => Promise<any[]>) => Promise<void> }[] = [
+  {
+    // 2026-12-01: owner asked to wipe all test orders (and the schedules that create them)
+    key: 'once:clear-orders-2026-12-01',
+    run: async (rq) => {
+      await rq(`DELETE FROM orders`);
+      await rq(`DELETE FROM photos`);
+      await rq(`DELETE FROM subscriptions`);
+      await rq(`SELECT setval(pg_get_serial_sequence('orders','num'), 1, false)`);
+    },
+  },
+];
+
+async function runOnceMigrations(rq: (text: string, params?: any[]) => Promise<any[]>) {
+  for (const m of ONCE) {
+    const done = await raw(`SELECT 1 FROM settings WHERE key=$1`, [m.key]);
+    if (done.length) continue;
+    await m.run(rq);
+    await rq(`INSERT INTO settings (key, value) VALUES ($1, 'true'::jsonb) ON CONFLICT (key) DO NOTHING`, [m.key]);
+  }
 }
 
 export async function q<T = any>(text: string, params: any[] = []): Promise<T[]> {
