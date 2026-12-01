@@ -1,6 +1,6 @@
 import { q, q1 } from './db';
 import { newId } from './auth';
-import { DEFAULT_SETTINGS, PAYMENTS, Settings, localDay, quote, SERVICES } from './domain';
+import { DEFAULT_SETTINGS, OFFERED_SERVICES, PAYMENTS, Settings, localDay, quote, SERVICES } from './domain';
 import { pushToRole } from './push';
 import { charge } from './wallet';
 import { tr } from './i18n';
@@ -87,10 +87,10 @@ export async function createOrder(
   const photos: string[] = Array.isArray(b.photos) ? b.photos.filter((x: any) => typeof x === 'string').slice(0, 4) : [];
   if (opts.requirePhoto !== false && !photos.length) throw new Error('Добавьте хотя бы одно фото мешков или двери');
 
-  const service = SERVICES[b.service] ? b.service : 'trash';
+  const service = OFFERED_SERVICES.includes(b.service) ? b.service : 'trash';
   const bags = Math.max(1, Math.min(Number(b.bags) || 1, settings.maxBags));
   const size = ['small', 'medium', 'large'].includes(b.size) ? b.size : 'medium';
-  const bulky = service === 'trash' && !!b.bulky;
+  const bulky = false; // the bulky-item add-on is no longer offered
   const express = (b.when === 'asap' || !b.when) && !!b.express;
   const when = b.when === 'asap' || !b.when ? 'asap' : str(b.when, 40);
   // cash and bank transfer are no longer offered; old orders keep their method

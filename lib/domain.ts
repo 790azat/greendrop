@@ -63,6 +63,9 @@ export const SERVICES: Record<string, { title: string; icon: string; hint: strin
   bulky: { title: 'Крупногабарит', icon: '🛋️', hint: 'Мебель, коробки, техника, строительный мусор', unit: 'предм.' },
 };
 
+/** services clients can order now; recycling and bulky items stay only as labels for old orders */
+export const OFFERED_SERVICES = ['trash'];
+
 export type Zone = { id: string; name: string; extra: number };
 export type Promo = { code: string; type: 'percent' | 'fixed'; value: number; maxUses: number; used: number; active: boolean };
 

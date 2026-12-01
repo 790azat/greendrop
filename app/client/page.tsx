@@ -19,6 +19,13 @@ const ACTIVE = (s: string) => !['done', 'cancelled'].includes(s);
 // old tab names (links, bookmarks) → the merged screens
 const TAB_ALIAS: Record<string, string> = { orders: 'new', home: 'new', new: 'new', subs: 'subs', wallet: 'profile', profile: 'profile' };
 const ON_STYLE = { background: 'var(--g50)', color: 'var(--g700)' };
+/** subscription plans offered from the main screen (days: 0 = Monday) */
+const PLANS = [
+  { key: 'daily', title: 'Каждый день', days: [0, 1, 2, 3, 4, 5, 6] },
+  { key: 'x3', title: '3 раза в неделю', days: [0, 2, 4] },
+  { key: 'x2', title: '2 раза в неделю', days: [1, 4] },
+  { key: 'x1', title: '1 раз в неделю', days: [5] },
+];
 const PAY_SHORT: Record<string, string> = { wallet: 'Баланс', idram: 'Idram', telcell: 'Telcell', online: 'Картой', cash: 'Наличные', card: 'Перевод' };
 
 export default function ClientPage() {
@@ -150,8 +157,6 @@ export default function ClientPage() {
                 <dt>{t('1 мешок')}</dt><dd>{money(me.settings.basePrice, cur)}</dd>
                 <dt>{t('Каждый следующий')}</dt><dd>+{money(me.settings.extraBagPrice, cur)}</dd>
                 <dt>{t('Большой мешок')}</dt><dd>+{money(me.settings.largeBagExtra, cur)} / {t('шт')}</dd>
-                <dt>{t('Вторсырьё')}</dt><dd>{money(me.settings.recyclePrice, cur)} / {t('мешок')}</dd>
-                <dt>{t('Крупногабарит')}</dt><dd>{money(me.settings.bulkyItemPrice, cur)} / {t('предмет')}</dd>
                 <dt>{t('Срочно')}</dt><dd>+{money(me.settings.expressPrice, cur)}</dd>
                 <dt>{t('Подписка')}</dt><dd>{t('−{p}% на каждый вынос', { p: me.settings.subscriptionDiscountPercent })}</dd>
               </dl>
@@ -215,11 +220,10 @@ function OrderCard({ o, onOpen, onPay }: { o: any; onOpen: (id: string) => void;
 }
 
 /** Big green "Schedule" button on the main screen; opens a dropdown of plans that start a subscription */
-function ScheduleCta({ me, onPick }: { me: any; onPick: (service: string) => void }) {
+function ScheduleCta({ me, onPick }: { me: any; onPick: (plan: string) => void }) {
   const [open, setOpen] = useState(false);
   const s: Settings = me.settings;
-  const k = 1 - (s.subscriptionDiscountPercent || 0) / 100;
-  const from: Record<string, number> = { trash: s.basePrice, recycle: s.recyclePrice, bulky: s.bulkyItemPrice };
+  const perVisit = Math.round(s.basePrice * (1 - (s.subscriptionDiscountPercent || 0) / 100));
   return (
     <div style={{ marginBottom: 24 }}>
       <button className="cta" onClick={() => setOpen(!open)} aria-expanded={open}>
@@ -229,13 +233,13 @@ function ScheduleCta({ me, onPick }: { me: any; onPick: (service: string) => voi
       </button>
       {open && (
         <div className="menu" style={{ marginTop: 10 }}>
-          {Object.entries(SERVICES).map(([key, v]) => (
+          {PLANS.map((p) => (
             <MenuRow
-              key={key}
-              icon={SERVICE_ICON[key]}
-              title={t(v.title)}
-              hint={t('от {sum} за вынос', { sum: money(Math.round(from[key] * k), s.currency) })}
-              onClick={() => onPick(key)}
+              key={p.key}
+              icon="calendar"
+              title={t(p.title)}
+              hint={`${p.days.map((d) => t(WEEKDAYS[d])).join(', ')} · ≈ ${t('{sum} в месяц', { sum: money(Math.round(perVisit * p.days.length * 4.3), s.currency) })}`}
+              onClick={() => onPick(p.key)}
             />
           ))}
         </div>
@@ -291,17 +295,6 @@ function useQuote(body: any) {
   return qt;
 }
 
-function ServicePicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  return (
-    <label className="pick">
-      <span className="ibox"><I n={SERVICE_ICON[value]} size={20} /></span>
-      <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={t('Что выносим')}>
-        {Object.entries(SERVICES).map(([k, v]) => <option key={k} value={k}>{t(v.title)}</option>)}
-      </select>
-      <I n="down" size={18} className="pick-arrow" />
-    </label>
-  );
-}
 
 function QuoteLines({ qt, cur }: { qt: any; cur: string }) {
   if (!qt) return null;
@@ -331,11 +324,12 @@ function NewOrder({ me, onCreated }: { me: any; onCreated: (o: any) => void }) {
   const settings: Settings = me.settings;
   const cur = settings.currency;
   const addresses = me.user.addresses || [];
-  const [service, setService] = useState('trash');
+  // only household trash is offered now (recycling and bulky items were removed)
+  const service: string = 'trash';
   const [addr, setAddr] = useState<any>(emptyAddress(settings, addresses[0]));
   const [bags, setBags] = useState(1);
   const [size, setSize] = useState('medium');
-  const [bulky, setBulky] = useState(false);
+  const bulky = false;
   const [whenMode, setWhenMode] = useState<'asap' | 'time'>('asap');
   const [whenTime, setWhenTime] = useState('');
   const [express, setExpress] = useState(false);
@@ -382,7 +376,6 @@ function NewOrder({ me, onCreated }: { me: any; onCreated: (o: any) => void }) {
 
       <div className="card stack">
         <SectionTitle icon="trash">{t('Что выносим')}</SectionTitle>
-        <ServicePicker value={service} onChange={setService} />
         <div className="small muted">{t(SERVICES[service].hint)}</div>
         <div className="row between">
           <span style={{ fontWeight: 600 }}>{service === 'bulky' ? t('Количество предметов') : t('Количество мешков')}</span>
@@ -395,11 +388,6 @@ function NewOrder({ me, onCreated }: { me: any; onCreated: (o: any) => void }) {
                 <button key={k} type="button" className={`chip ${size === k ? 'on' : ''}`} onClick={() => setSize(k)}>{t(v)}</button>
               ))}
             </div>
-            <label className="check">
-              <I n="sofa" size={20} style={{ color: 'var(--g600)' }} />
-              <span className="grow">{t('Плюс один крупный предмет')}<div className="small muted">+{money(settings.bulkyPrice, cur)}</div></span>
-              <input type="checkbox" checked={bulky} onChange={(e) => setBulky(e.target.checked)} />
-            </label>
           </>
         ) : (
           <div className="small muted">{t('Цена: {sum} за {unit}', { sum: money(service === 'bulky' ? settings.bulkyItemPrice : settings.recyclePrice, cur), unit: t(unit) })}</div>
@@ -588,7 +576,7 @@ function Subscriptions({ me, preset }: { me: any; preset?: string | null }) {
   return (
     <>
       <div className="label">{t('Регулярный вынос')}</div>
-      {creating && <NewSubscription me={me} service0={preset || undefined} onDone={() => { setCreating(false); load(); toast(t('Подписка оформлена')); }} onCancel={() => setCreating(false)} />}
+      {creating && <NewSubscription me={me} plan={preset || undefined} onDone={() => { setCreating(false); load(); toast(t('Подписка оформлена')); }} onCancel={() => setCreating(false)} />}
       {subs === null ? null : subs.length === 0 && !creating ? (
         <div className="menu">
           <MenuRow
@@ -635,11 +623,11 @@ function Subscriptions({ me, preset }: { me: any; preset?: string | null }) {
   );
 }
 
-function NewSubscription({ me, service0, onDone, onCancel }: { me: any; service0?: string; onDone: () => void; onCancel: () => void }) {
+function NewSubscription({ me, plan, onDone, onCancel }: { me: any; plan?: string; onDone: () => void; onCancel: () => void }) {
   const settings: Settings = me.settings;
-  const [service, setService] = useState(service0 && SERVICES[service0] ? service0 : 'trash');
+  const service: string = 'trash';
   const [addr, setAddr] = useState<any>(emptyAddress(settings, me.user.addresses?.[0]));
-  const [days, setDays] = useState<number[]>([0, 2, 4]);
+  const [days, setDays] = useState<number[]>(PLANS.find((x) => x.key === plan)?.days || [0, 2, 4]);
   const [time, setTime] = useState('09:00');
   const [bags, setBags] = useState(1);
   const [payment, setPayment] = useState('online');
@@ -659,7 +647,6 @@ function NewSubscription({ me, service0, onDone, onCancel }: { me: any; service0
     <div className="card stack">
       <SectionTitle icon="repeat">{t('Новая подписка')}</SectionTitle>
       <div className="small muted">{t('Выносим мусор по расписанию, вам ничего не нужно заказывать. Скидка {p}% на каждый вынос. Заказ создаётся автоматически утром в выбранные дни.', { p: settings.subscriptionDiscountPercent })}</div>
-      <ServicePicker value={service} onChange={setService} />
       <div>
         <div className="small muted" style={{ marginBottom: 6 }}>{t('Дни недели')}</div>
         <div className="chips">
