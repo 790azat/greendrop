@@ -2,8 +2,8 @@ import { getSession } from '@/lib/auth';
 import { q, q1, isDemoDb } from '@/lib/db';
 import { isLang } from '@/lib/i18n';
 import { getBalance } from '@/lib/wallet';
-import { handler, ok } from '@/lib/http';
-import { getSettings } from '@/lib/orders';
+import { err, handler, ok } from '@/lib/http';
+import { cleanAddress, getSettings } from '@/lib/orders';
 import { VAPID_PUBLIC } from '@/lib/push';
 import { smsEnabled } from '@/lib/sms';
 
@@ -50,6 +50,15 @@ export const POST = handler(async (req: Request) => {
   const b = await req.json().catch(() => ({}));
   if (s && s.role !== 'admin' && isLang(b.lang)) {
     await q(`UPDATE users SET data = data || jsonb_build_object('lang', $2::text) WHERE id=$1`, [s.uid, b.lang]);
+  }
+  if (s && s.role === 'client' && b.address) {
+    // home address: asked once after registration, editable in the profile
+    const a = cleanAddress(b.address, await getSettings());
+    if (!a.street || !a.house) return err('Укажите улицу и дом');
+    if (!a.floor) return err('Укажите этаж');
+    if (!a.apt) return err('Укажите квартиру');
+    await q(`UPDATE users SET data = data || jsonb_build_object('addresses', $2::jsonb) WHERE id=$1`, [s.uid, JSON.stringify([a])]);
+    return ok({ address: a });
   }
   return ok();
 });

@@ -8,7 +8,7 @@ import { PayModal } from '@/components/Pay';
 import { PushToggle } from '@/components/Push';
 import { Drawer, useEdgeSwipe } from '@/components/Drawer';
 import {
-  Disclosure, Icon, MenuRow, Modal, PhotoButton, PhotoList, Progress, SectionTitle, Spinner, api, fmtDate, logout, t, toast, useMe, usePoll,
+  Disclosure, addrLine, Icon, MenuRow, Modal, PhotoButton, PhotoList, Progress, SectionTitle, Spinner, api, fmtDate, logout, t, toast, useMe, usePoll,
 } from '@/components/ui';
 import { I, IconBox, PAY_ICON, PayMark, SERVICE_ICON } from '@/components/Icons';
 import { Onboarding } from '@/components/Onboarding';
@@ -33,6 +33,7 @@ export default function ClientPage() {
   const [tab, setTabRaw] = useState('new');
   const [orderKey, setOrderKey] = useState(0);
   const [subsOpen, setSubsOpen] = useState(false);
+  const [orderOpen, setOrderOpen] = useState(false);
   const [orders, setOrders] = useState<any[] | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [walletVersion, setWalletVersion] = useState(0);
@@ -61,6 +62,20 @@ export default function ClientPage() {
   usePoll(load, 8000);
 
   if (!me?.user) return <Spinner />;
+  if (me.user.role === 'client' && !me.user.addresses?.length) {
+    return (
+      <div className="shell notabs">
+        <div className="topbar"><Brand /></div>
+        <div className="stack">
+          <div>
+            <h1 style={{ margin: 0 }}>{t('Куда приезжать?')}</h1>
+            <div className="muted">{t('Укажите адрес один раз — дальше он подставится во все заказы и подписки. Изменить можно в профиле.')}</div>
+          </div>
+          <div className="card stack"><AddressForm me={me} onSaved={reloadMe} /></div>
+        </div>
+      </div>
+    );
+  }
   const active = (orders || []).filter((o) => ACTIVE(o.status));
   const open = orders?.find((o) => o.id === openId);
   const cur = me.settings.currency;
@@ -106,25 +121,42 @@ export default function ClientPage() {
 
       {tab === 'new' && <ScheduleCta me={me} open={subsOpen} setOpen={setSubsOpen} />}
 
+      {tab === 'new' && (
+        <div className={`dd ${orderOpen ? 'open' : ''}`}>
+          <button className="cta" onClick={() => setOrderOpen(!orderOpen)} aria-expanded={orderOpen}>
+            <span className="ibox"><I n="plus" size={28} stroke={2.4} /></span>
+            <span className="grow"><b>{t('Новый заказ')}</b><span className="s">{t('Заказ за минуту · от {sum}', { sum: money(me.settings.basePrice, cur) })}</span></span>
+            <I n="down" size={22} style={{ transition: 'transform .2s', transform: orderOpen ? 'rotate(180deg)' : undefined }} />
+          </button>
+          <div className="dd-list" aria-hidden={!orderOpen}>
+            <div className="in">
+              <div className="dd-pad">
+                {orderOpen && (
+                  <NewOrder
+                    key={orderKey}
+                    me={me}
+                    onCreated={(o) => {
+                      load();
+                      reloadMe();
+                      setOrderKey((k) => k + 1);
+                      setOrderOpen(false);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                      if (isOnline(o.payment) && o.price > 0) setPay({ order: o, purpose: 'order', amount: o.price });
+                      else toast(t('Заказ создан! Ищем исполнителя'));
+                    }}
+                  />
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {tab === 'new' && active.length > 0 && (
         <div className="stack" style={{ marginBottom: 24 }}>
           <div className="label">{t('Активные заказы')}</div>
           {active.map((o) => <OrderCard key={o.id} o={o} onOpen={setOpenId} onPay={(o) => setPay({ order: o, purpose: 'order', amount: o.price })} />)}
         </div>
-      )}
-      {tab === 'new' && (
-        <NewOrder
-          key={orderKey}
-          me={me}
-          onCreated={(o) => {
-            load();
-            reloadMe();
-            setOrderKey((k) => k + 1);
-            setTab('new');
-            if (isOnline(o.payment) && o.price > 0) setPay({ order: o, purpose: 'order', amount: o.price });
-            else toast(t('Заказ создан! Ищем исполнителя'));
-          }}
-        />
       )}
 
       <Drawer open={profileOpen} onClose={closeProfile} title={t('Профиль')}>
@@ -143,13 +175,9 @@ export default function ClientPage() {
           <div className="menu">
             <MenuRow icon="globe" title={t('Язык')} right={<LangSwitch compact />} />
             <PushToggle vapidKey={me.vapidPublicKey} />
-            {!!me.user.addresses?.length && (
-              <Disclosure icon="pin" title={t('Сохранённые адреса')} hint={`${me.user.addresses.length}`}>
-                {me.user.addresses.map((a: any, i: number) => (
-                  <div key={i} className="small row" style={{ padding: '6px 0' }}><I n="pin" size={16} style={{ color: 'var(--g600)' }} />{a.street}, {a.house}, {t('этаж {n}', { n: a.floor })}, {t('кв. {n}', { n: a.apt })}</div>
-                ))}
-              </Disclosure>
-            )}
+            <Disclosure icon="pin" title={t('Адрес')} hint={addrLine(me.user.addresses?.[0], false)}>
+              <AddressForm me={me} onSaved={reloadMe} />
+            </Disclosure>
           </div>
 
           <div className="label">{t('Ещё')}</div>
@@ -197,6 +225,46 @@ export default function ClientPage() {
           }}
         />
       )}
+    </div>
+  );
+}
+
+/** Read-only home address shown in order and subscription forms */
+function HomeAddress({ addr }: { addr: any }) {
+  return (
+    <div className="card row" style={{ gap: 12 }}>
+      <IconBox n="pin" />
+      <div className="grow">
+        <b>{addr.street}, {addr.house}</b>
+        <div className="small muted">{[addr.entrance && t('подъезд {n}', { n: addr.entrance }), t('этаж {n}', { n: addr.floor }), t('кв. {n}', { n: addr.apt })].filter(Boolean).join(', ')}</div>
+      </div>
+    </div>
+  );
+}
+
+/** Edit and save the client's single home address */
+function AddressForm({ me, onSaved }: { me: any; onSaved: () => void }) {
+  const [addr, setAddr] = useState<any>(emptyAddress(me.settings, me.user.addresses?.[0]));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function save() {
+    setBusy(true);
+    setError('');
+    try {
+      await api('/api/me', { body: { address: addr } });
+      toast(t('Адрес сохранён'));
+      onSaved();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="stack">
+      <AddressFields addr={addr} setAddr={setAddr} settings={me.settings} />
+      {error && <div className="error">{error}</div>}
+      <button className="btn block" onClick={save} disabled={busy}>{busy ? <span className="spin" /> : t('Сохранить адрес')}</button>
     </div>
   );
 }
@@ -309,7 +377,7 @@ function NewOrder({ me, onCreated }: { me: any; onCreated: (o: any) => void }) {
   const addresses = me.user.addresses || [];
   // only household trash is offered now (recycling and bulky items were removed)
   const service: string = 'trash';
-  const [addr, setAddr] = useState<any>(emptyAddress(settings, addresses[0]));
+  const addr = emptyAddress(settings, addresses[0]);
   const [bags, setBags] = useState(1);
   const [size, setSize] = useState('medium');
   const bulky = false;
@@ -356,7 +424,6 @@ function NewOrder({ me, onCreated }: { me: any; onCreated: (o: any) => void }) {
 
   return (
     <div className="stack">
-      <h1>{t('Новый заказ')}</h1>
       {me.user.referralFirstOrder && <div className="note row"><I n="gift" size={18} />{t('Скидка {sum} на первый заказ по приглашению', { sum: money(settings.referralNewClientDiscount, cur) })}</div>}
 
       <div className="card stack">
@@ -393,10 +460,7 @@ function NewOrder({ me, onCreated }: { me: any; onCreated: (o: any) => void }) {
         </div>
       </div>
 
-      <div className="card stack">
-        <SectionTitle icon="pin">{t('Адрес')}</SectionTitle>
-        <AddressFields addr={addr} setAddr={setAddr} settings={settings} saved={addresses.length > 1 ? addresses : []} />
-      </div>
+      <HomeAddress addr={addr} />
 
       <div className="card stack">
         <SectionTitle icon="clock">{t('Когда забрать')}</SectionTitle>
@@ -622,7 +686,7 @@ function Subscriptions({ me }: { me: any }) {
 function NewSubscription({ me, plan, onDone, onCancel }: { me: any; plan?: string; onDone: () => void; onCancel: () => void }) {
   const settings: Settings = me.settings;
   const service: string = 'trash';
-  const [addr, setAddr] = useState<any>(emptyAddress(settings, me.user.addresses?.[0]));
+  const addr = emptyAddress(settings, me.user.addresses?.[0]);
   const [days, setDays] = useState<number[]>(PLANS.find((x) => x.key === plan)?.days || [0, 2, 4]);
   const workDays = days.filter((d) => WORK_DAYS.includes(d));
   // pickup time is not chosen by the client; the server uses its default
@@ -657,7 +721,7 @@ function NewSubscription({ me, plan, onDone, onCancel }: { me: any; plan?: strin
         <span style={{ fontWeight: 600 }}>{t('Количество мешков')}</span>
         <Stepper value={bags} set={setBags} max={settings.maxBags} />
       </div>
-      <AddressFields addr={addr} setAddr={setAddr} settings={settings} />
+      <HomeAddress addr={addr} />
       <div className="tiles" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
         {PAYMENTS.map((p) => (
           <button key={p} type="button" className={`tile ${payment === p ? 'on' : ''}`} onClick={() => setPayment(p)} aria-pressed={payment === p} title={t(PAYMENT_LABEL[p])}>
