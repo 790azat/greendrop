@@ -1,6 +1,6 @@
 import { q, q1 } from './db';
 import { newId } from './auth';
-import { DEFAULT_SETTINGS, OFFERED_SERVICES, PAYMENTS, Settings, localDay, quote, SERVICES } from './domain';
+import { DAY_OFF, DEFAULT_SETTINGS, OFFERED_SERVICES, PAYMENTS, Settings, localDay, quote, SERVICES } from './domain';
 import { pushToRole } from './push';
 import { charge } from './wallet';
 import { tr } from './i18n';
@@ -93,6 +93,8 @@ export async function createOrder(
   const bulky = false; // the bulky-item add-on is no longer offered
   const express = (b.when === 'asap' || !b.when) && !!b.express;
   const when = b.when === 'asap' || !b.when ? 'asap' : str(b.when, 40);
+  const at = when === 'asap' ? new Date() : new Date(when);
+  if (!opts.subscriptionId && !isNaN(+at) && localDay(at).weekday === DAY_OFF) throw new Error('По воскресеньям мы не выносим мусор. Выберите другой день');
   // cash and bank transfer are no longer offered; old orders keep their method
   const payment = PAYMENTS.includes(b.payment) ? b.payment : 'online';
 
@@ -184,7 +186,7 @@ export async function ensureSubscriptionOrders(force = false) {
   let created = 0;
   for (const s of subs) {
     const d = s.data || {};
-    if (!Array.isArray(d.days) || !d.days.includes(weekday) || d.lastGenerated === date) continue;
+    if (weekday === DAY_OFF || !Array.isArray(d.days) || !d.days.includes(weekday) || d.lastGenerated === date) continue;
     // mark first to avoid duplicates from parallel calls
     const upd = await q(
       `UPDATE subscriptions SET data = jsonb_set(data, '{lastGenerated}', to_jsonb($2::text)) WHERE id=$1 AND COALESCE(data->>'lastGenerated','') <> $2 RETURNING id`,

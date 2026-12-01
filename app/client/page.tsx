@@ -12,7 +12,7 @@ import {
 import { I, IconBox, PAY_ICON, PayMark, SERVICE_ICON } from '@/components/Icons';
 import { Onboarding } from '@/components/Onboarding';
 import { LangSwitch, useLang } from '@/components/i18n';
-import { PAID_IN_APP, PAYMENTS, PAYMENT_LABEL, SERVICES, isOnline, SIZE_LABEL, Settings, WEEKDAYS, money } from '@/lib/domain';
+import { DAY_OFF, PAID_IN_APP, PAYMENTS, WORK_DAYS, localDay, PAYMENT_LABEL, SERVICES, isOnline, SIZE_LABEL, Settings, WEEKDAYS, money } from '@/lib/domain';
 
 const MapView = dynamic(() => import('@/components/MapView'), { ssr: false });
 const ACTIVE = (s: string) => !['done', 'cancelled'].includes(s);
@@ -21,7 +21,7 @@ const TAB_ALIAS: Record<string, string> = { orders: 'new', home: 'new', new: 'ne
 const ON_STYLE = { background: 'var(--g50)', color: 'var(--g700)' };
 /** subscription plans offered from the main screen (days: 0 = Monday) */
 const PLANS = [
-  { key: 'daily', title: 'Каждый день', days: [0, 1, 2, 3, 4, 5, 6] },
+  { key: 'daily', title: 'Каждый день, кроме воскресенья', days: [0, 1, 2, 3, 4, 5] },
   { key: 'x3', title: '3 раза в неделю', days: [0, 2, 4] },
   { key: 'x2', title: '2 раза в неделю', days: [1, 4] },
   { key: 'x1', title: '1 раз в неделю', days: [5] },
@@ -330,7 +330,8 @@ function NewOrder({ me, onCreated }: { me: any; onCreated: (o: any) => void }) {
   const [bags, setBags] = useState(1);
   const [size, setSize] = useState('medium');
   const bulky = false;
-  const [whenMode, setWhenMode] = useState<'asap' | 'time'>('asap');
+  const sundayNow = localDay().weekday === DAY_OFF;
+  const [whenMode, setWhenMode] = useState<'asap' | 'time'>(sundayNow ? 'time' : 'asap');
   const [whenTime, setWhenTime] = useState('');
   const [express, setExpress] = useState(false);
   const balance = me.user.balance || 0;
@@ -345,6 +346,7 @@ function NewOrder({ me, onCreated }: { me: any; onCreated: (o: any) => void }) {
 
   const qt = useQuote({ service, bags, size, bulky: service === 'trash' && bulky, express: whenMode === 'asap' && express, zoneId: addr.zoneId, promo: promo || undefined, useBonus });
 
+  const pickedSunday = whenMode === 'time' && !!whenTime && localDay(new Date(whenTime)).weekday === DAY_OFF;
   async function submit() {
     setError('');
     setBusy(true);
@@ -416,11 +418,16 @@ function NewOrder({ me, onCreated }: { me: any; onCreated: (o: any) => void }) {
       <div className="card stack">
         <SectionTitle icon="clock">{t('Когда забрать')}</SectionTitle>
         <div className="seg">
-          <button type="button" className={whenMode === 'asap' ? 'on' : ''} onClick={() => setWhenMode('asap')}>{t('Как можно скорее')}</button>
+          <button type="button" className={whenMode === 'asap' ? 'on' : ''} disabled={sundayNow} onClick={() => setWhenMode('asap')}>{t('Как можно скорее')}</button>
           <button type="button" className={whenMode === 'time' ? 'on' : ''} onClick={() => setWhenMode('time')}>{t('Ко времени')}</button>
         </div>
         {whenMode === 'time' ? (
-          <input className="input" type="datetime-local" value={whenTime} onChange={(e) => setWhenTime(e.target.value)} />
+          <>
+            <input className="input" type="datetime-local" value={whenTime} onChange={(e) => setWhenTime(e.target.value)} />
+            <div className="small" style={{ color: pickedSunday ? 'var(--danger)' : 'var(--muted)' }}>
+              {sundayNow && !whenTime ? t('Сегодня воскресенье, мы не работаем. Выберите время с понедельника') : t('по воскресеньям не выносим')}
+            </div>
+          </>
         ) : (
           <label className="check">
             <I n="zap" size={20} style={{ color: 'var(--amber)' }} />
@@ -471,7 +478,7 @@ function NewOrder({ me, onCreated }: { me: any; onCreated: (o: any) => void }) {
           <div className="small muted">{t('Итого')}</div>
           <div className="tot">{qt ? money(qt.total, cur) : '…'}</div>
         </div>
-        <button className="btn lg" onClick={submit} disabled={busy}>
+        <button className="btn lg" onClick={submit} disabled={busy || pickedSunday || (sundayNow && whenMode === 'time' && !whenTime)}>
           {busy ? <span className="spin" /> : <><I n="check" size={20} stroke={2.6} />{PAID_IN_APP(payment) ? t('Заказать и оплатить') : t('Заказать вынос')}</>}
         </button>
       </div>
@@ -599,7 +606,7 @@ function Subscriptions({ me, preset }: { me: any; preset?: string | null }) {
               <span className={`badge ${s.active ? 'green' : 'gray'}`}>{s.active ? t('Активна') : t('На паузе')}</span>
             </div>
             <div className="chips">
-              {WEEKDAYS.map((d, i) => (
+              {WORK_DAYS.map((i) => WEEKDAYS[i]).map((d, i) => (
                 <span key={d} className={`chip ${s.days.includes(i) ? 'on' : ''}`} style={{ padding: '4px 10px' }}>{t(d)}</span>
               ))}
             </div>
@@ -628,6 +635,7 @@ function NewSubscription({ me, plan, onDone, onCancel }: { me: any; plan?: strin
   const service: string = 'trash';
   const [addr, setAddr] = useState<any>(emptyAddress(settings, me.user.addresses?.[0]));
   const [days, setDays] = useState<number[]>(PLANS.find((x) => x.key === plan)?.days || [0, 2, 4]);
+  const workDays = days.filter((d) => WORK_DAYS.includes(d));
   const [time, setTime] = useState('09:00');
   const [bags, setBags] = useState(1);
   const [payment, setPayment] = useState('online');
@@ -637,7 +645,7 @@ function NewSubscription({ me, plan, onDone, onCancel }: { me: any; plan?: strin
   async function save() {
     setError('');
     try {
-      await api('/api/subscriptions', { body: { service, address: addr, days, time, bags, payment } });
+      await api('/api/subscriptions', { body: { service, address: addr, days: workDays, time, bags, payment } });
       onDone();
     } catch (e: any) {
       setError(e.message);
@@ -648,9 +656,9 @@ function NewSubscription({ me, plan, onDone, onCancel }: { me: any; plan?: strin
       <SectionTitle icon="repeat">{t('Новая подписка')}</SectionTitle>
       <div className="small muted">{t('Выносим мусор по расписанию, вам ничего не нужно заказывать. Скидка {p}% на каждый вынос. Заказ создаётся автоматически утром в выбранные дни.', { p: settings.subscriptionDiscountPercent })}</div>
       <div>
-        <div className="small muted" style={{ marginBottom: 6 }}>{t('Дни недели')}</div>
+        <div className="small muted" style={{ marginBottom: 6 }}>{t('Дни недели')} · {t('по воскресеньям не выносим')}</div>
         <div className="chips">
-          {WEEKDAYS.map((d, i) => (
+          {WORK_DAYS.map((i) => WEEKDAYS[i]).map((d, i) => (
             <button key={d} type="button" className={`chip ${days.includes(i) ? 'on' : ''}`} onClick={() => setDays(days.includes(i) ? days.filter((x) => x !== i) : [...days, i])}>{t(d)}</button>
           ))}
         </div>
@@ -681,7 +689,7 @@ function NewSubscription({ me, plan, onDone, onCancel }: { me: any; plan?: strin
           <span className="price">{money(qt.total, settings.currency)}</span>
         </div>
       )}
-      {qt && <div className="small muted">≈ {t('{sum} в месяц', { sum: money(qt.total * days.length * 4.3, settings.currency) })}</div>}
+      {qt && <div className="small muted">≈ {t('{sum} в месяц', { sum: money(qt.total * workDays.length * 4.3, settings.currency) })}</div>}
       {error && <div className="error">{error}</div>}
       <div className="row">
         <button className="btn grow" onClick={save}>{t('Оформить подписку')}</button>
