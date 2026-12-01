@@ -324,3 +324,5 @@ button.mrow:hover, a.mrow:hover { background: #fafcfb; }
 .drawer-head { display: flex; align-items: center; gap: 10px; padding: calc(12px + var(--safe-top)) 16px 8px; }
 .drawer-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 8px 16px calc(24px + var(--safe-bottom)); }
 .drawer .wallet-card .btn.sm { white-space: nowrap; padding-left: 6px; padding-right: 6px; font-size: 13px; }
+.dd-pad { padding: 14px; }
+.dd-pad .card { box-shadow: none; background: var(--bg); }

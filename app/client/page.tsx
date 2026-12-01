@@ -18,7 +18,7 @@ import { DAY_OFF, PAID_IN_APP, PAYMENTS, WORK_DAYS, localDay, PAYMENT_LABEL, SER
 const MapView = dynamic(() => import('@/components/MapView'), { ssr: false });
 const ACTIVE = (s: string) => !['done', 'cancelled'].includes(s);
 // old tab names (links, bookmarks) → the merged screens
-const TAB_ALIAS: Record<string, string> = { orders: 'new', home: 'new', new: 'new', subs: 'subs' };
+const TAB_ALIAS: Record<string, string> = { orders: 'new', home: 'new', new: 'new', subs: 'new' };
 const ON_STYLE = { background: 'var(--g50)', color: 'var(--g700)' };
 /** subscription plans offered from the main screen (days: 0 = Monday) */
 const PLANS = [
@@ -34,7 +34,7 @@ export default function ClientPage() {
   const { me, reload: reloadMe } = useMe();
   const [tab, setTabRaw] = useState('new');
   const [orderKey, setOrderKey] = useState(0);
-  const [subPreset, setSubPreset] = useState<string | null>(null);
+  const [subsOpen, setSubsOpen] = useState(false);
   const [orders, setOrders] = useState<any[] | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [walletVersion, setWalletVersion] = useState(0);
@@ -44,8 +44,7 @@ export default function ClientPage() {
   const openProfile = useCallback(() => setProfileOpen(true), []);
   const closeProfile = useCallback(() => setProfileOpen(false), []);
   useEdgeSwipe(!profileOpen && !pay && !openId, openProfile);
-  const setTab = (k: string, preset: string | null = null) => {
-    setSubPreset(preset);
+  const setTab = (k: string) => {
     setTabRaw(k);
     window.scrollTo({ top: 0 });
   };
@@ -57,6 +56,7 @@ export default function ClientPage() {
     const q = new URLSearchParams(location.search).get('tab');
     if (q && TAB_ALIAS[q]) setTabRaw(TAB_ALIAS[q]);
     if (q === 'profile' || q === 'wallet') setProfileOpen(true);
+    if (q === 'subs') setSubsOpen(true);
   }, []);
 
   const load = () => api('/api/orders').then((d) => setOrders(d.orders)).catch(() => {});
@@ -75,11 +75,11 @@ export default function ClientPage() {
         <div className="row" style={{ gap: 8 }}>
           <button
             className="iconbtn"
-            onClick={() => setTab('subs')}
+            onClick={() => { setTab('new'); setSubsOpen(true); }}
             aria-label={t('Подписка')}
             title={t('Подписка')}
-            aria-current={tab === 'subs' ? 'page' : undefined}
-            style={tab === 'subs' ? ON_STYLE : undefined}
+            aria-expanded={subsOpen}
+            style={subsOpen ? ON_STYLE : undefined}
           >
             <I n="timer" size={22} />
           </button>
@@ -105,9 +105,8 @@ export default function ClientPage() {
           <I n="back" size={18} />{t('Назад')}
         </button>
       )}
-      {tab === 'subs' && <SubsScreen key={subPreset || ''} me={me} preset={subPreset} />}
 
-      {tab === 'new' && <ScheduleCta me={me} onPick={(service) => setTab('subs', service)} />}
+      {tab === 'new' && <ScheduleCta me={me} open={subsOpen} setOpen={setSubsOpen} />}
 
       {tab === 'new' && active.length > 0 && (
         <div className="stack" style={{ marginBottom: 24 }}>
@@ -226,10 +225,9 @@ function OrderCard({ o, onOpen, onPay }: { o: any; onOpen: (id: string) => void;
 }
 
 /** Big green "Schedule" button on the main screen; opens a dropdown of plans that start a subscription */
-function ScheduleCta({ me, onPick }: { me: any; onPick: (plan: string) => void }) {
-  const [open, setOpen] = useState(false);
+/** Big green "Schedule" button on the main screen; the whole subscription flow lives in its dropdown */
+function ScheduleCta({ me, open, setOpen }: { me: any; open: boolean; setOpen: (v: boolean) => void }) {
   const s: Settings = me.settings;
-  const perVisit = Math.round(s.basePrice * (1 - (s.subscriptionDiscountPercent || 0) / 100));
   return (
     <div className={`dd ${open ? 'open' : ''}`}>
       <button className="cta" onClick={() => setOpen(!open)} aria-expanded={open}>
@@ -239,32 +237,13 @@ function ScheduleCta({ me, onPick }: { me: any; onPick: (plan: string) => void }
       </button>
       <div className="dd-list" aria-hidden={!open}>
         <div className="in">
-          {PLANS.map((p) => (
-            <MenuRow
-              key={p.key}
-              icon="calendar"
-              title={t(p.title)}
-              hint={`${p.days.map((d) => t(WEEKDAYS[d])).join(', ')} · ≈ ${t('{sum} в месяц', { sum: money(Math.round(perVisit * p.days.length * 4.3), s.currency) })}`}
-              onClick={() => onPick(p.key)}
-            />
-          ))}
+          <div className="dd-pad stack">{open && <Subscriptions me={me} />}</div>
         </div>
       </div>
     </div>
   );
 }
 
-function SubsScreen({ me, preset }: { me: any; preset?: string | null }) {
-  return (
-    <div className="stack">
-      <div>
-        <h1 style={{ margin: 0 }}>{t('Подписка')}</h1>
-        <div className="muted">{t('Выбираете дни, заказ создаётся сам. Скидка {p}%', { p: me.settings.subscriptionDiscountPercent })}</div>
-      </div>
-      <Subscriptions me={me} preset={preset} />
-    </div>
-  );
-}
 
 function History({ orders, onOpen }: { orders: any[] | null; onOpen: (id: string) => void }) {
   const [all, setAll] = useState(false);
@@ -568,10 +547,10 @@ function ClientOrderModal({
   );
 }
 
-function Subscriptions({ me, preset }: { me: any; preset?: string | null }) {
+function Subscriptions({ me }: { me: any }) {
   const settings: Settings = me.settings;
   const [subs, setSubs] = useState<any[] | null>(null);
-  const [creating, setCreating] = useState(!!preset);
+  const [plan, setPlan] = useState<string | null>(null);
   const load = () => api('/api/subscriptions').then((d) => setSubs(d.subscriptions)).catch(() => setSubs([]));
   useEffect(() => {
     load();
@@ -586,52 +565,59 @@ function Subscriptions({ me, preset }: { me: any; preset?: string | null }) {
     }
   }
 
+  if (plan) {
+    return <NewSubscription key={plan} me={me} plan={plan} onDone={() => { setPlan(null); load(); toast(t('Подписка оформлена')); }} onCancel={() => setPlan(null)} />;
+  }
+  const perVisit = Math.round(settings.basePrice * (1 - (settings.subscriptionDiscountPercent || 0) / 100));
   return (
     <>
-      <div className="label">{t('Регулярный вынос')}</div>
-      {creating && <NewSubscription me={me} plan={preset || undefined} onDone={() => { setCreating(false); load(); toast(t('Подписка оформлена')); }} onCancel={() => setCreating(false)} />}
-      {subs === null ? null : subs.length === 0 && !creating ? (
-        <div className="menu">
-          <MenuRow
-            icon="repeat"
-            title={t('Вынос по расписанию')}
-            hint={t('Выбираете дни, заказ создаётся сам. Скидка {p}%', { p: settings.subscriptionDiscountPercent })}
-            onClick={() => setCreating(true)}
-            right={<span className="btn sm" style={{ boxShadow: 'none' }}><I n="plus" size={16} />{t('Оформить')}</span>}
-          />
-        </div>
-      ) : (
-        subs.map((s) => (
-          <div key={s.id} className="card stack">
-            <div className="ohead">
-              <IconBox n="repeat" tone={s.active ? 'green' : 'gray'} />
-              <div className="grow">
-                <b>{t(SERVICES[s.service]?.title)}</b>
-                <div className="small muted">{s.address?.street}, {s.address?.house}, {t('кв. {n}', { n: s.address?.apt })}</div>
+      {subs === null && <Spinner />}
+      {!!subs?.length && (
+        <>
+          <div className="label">{t('Мои подписки')}</div>
+          {subs.map((s) => (
+            <div key={s.id} className="card stack">
+              <div className="ohead">
+                <IconBox n="repeat" tone={s.active ? 'green' : 'gray'} />
+                <div className="grow">
+                  <b>{t(SERVICES[s.service]?.title)}</b>
+                  <div className="small muted">{s.address?.street}, {s.address?.house}, {t('кв. {n}', { n: s.address?.apt })}</div>
+                </div>
+                <span className={`badge ${s.active ? 'green' : 'gray'}`}>{s.active ? t('Активна') : t('На паузе')}</span>
               </div>
-              <span className={`badge ${s.active ? 'green' : 'gray'}`}>{s.active ? t('Активна') : t('На паузе')}</span>
-            </div>
-            <div className="chips">
-              {WORK_DAYS.map((i) => WEEKDAYS[i]).map((d, i) => (
-                <span key={d} className={`chip ${s.days.includes(i) ? 'on' : ''}`} style={{ padding: '4px 10px' }}>{t(d)}</span>
-              ))}
-            </div>
-            <div className="row between">
-              <div className="meta">
-                <span><I n="clock" size={14} />{s.time}</span>
-                <span><I n="bag" size={14} />{s.bags} {t(SERVICES[s.service]?.unit)}</span>
-                <span><PayMark p={s.payment} size={14} />{t(PAY_SHORT[s.payment] || s.payment)}</span>
+              <div className="chips">
+                {WORK_DAYS.map((i) => (
+                  <span key={i} className={`chip ${s.days.includes(i) ? 'on' : ''}`} style={{ padding: '4px 10px' }}>{t(WEEKDAYS[i])}</span>
+                ))}
               </div>
-              <b className="small">{t('{sum} за вынос', { sum: money(s.perVisit, settings.currency) })}</b>
+              <div className="row between">
+                <div className="meta">
+                  <span><I n="clock" size={14} />{s.time}</span>
+                  <span><I n="bag" size={14} />{s.bags} {t(SERVICES[s.service]?.unit)}</span>
+                  <span><PayMark p={s.payment} size={14} />{t(PAY_SHORT[s.payment] || s.payment)}</span>
+                </div>
+                <b className="small">{t('{sum} за вынос', { sum: money(s.perVisit, settings.currency) })}</b>
+              </div>
+              <div className="row">
+                <button className="btn ghost sm grow" onClick={() => act(s.id, 'toggle')}><I n={s.active ? 'pause' : 'play'} size={16} />{s.active ? t('Пауза') : t('Возобновить')}</button>
+                <button className="iconbtn" style={{ color: 'var(--danger)' }} aria-label={t('Удалить')} title={t('Удалить')} onClick={() => confirm(t('Удалить подписку?')) && act(s.id, 'delete')}><I n="trash" size={18} /></button>
+              </div>
             </div>
-            <div className="row">
-              <button className="btn ghost sm grow" onClick={() => act(s.id, 'toggle')}><I n={s.active ? 'pause' : 'play'} size={16} />{s.active ? t('Пауза') : t('Возобновить')}</button>
-              <button className="iconbtn" style={{ color: 'var(--danger)' }} aria-label={t('Удалить')} title={t('Удалить')} onClick={() => confirm(t('Удалить подписку?')) && act(s.id, 'delete')}><I n="trash" size={18} /></button>
-            </div>
-          </div>
-        ))
+          ))}
+          <div className="label">{t('Новая подписка')}</div>
+        </>
       )}
-      {!!subs?.length && !creating && <button className="btn ghost block sm" onClick={() => setCreating(true)}><I n="plus" size={16} />{t('Ещё одно расписание')}</button>}
+      <div className="menu" style={{ boxShadow: 'none' }}>
+        {PLANS.map((p) => (
+          <MenuRow
+            key={p.key}
+            icon="calendar"
+            title={t(p.title)}
+            hint={`${p.days.map((d) => t(WEEKDAYS[d])).join(', ')} · ≈ ${t('{sum} в месяц', { sum: money(Math.round(perVisit * p.days.length * 4.3), settings.currency) })}`}
+            onClick={() => setPlan(p.key)}
+          />
+        ))}
+      </div>
     </>
   );
 }
@@ -658,8 +644,8 @@ function NewSubscription({ me, plan, onDone, onCancel }: { me: any; plan?: strin
     }
   }
   return (
-    <div className="card stack">
-      <SectionTitle icon="repeat">{t('Новая подписка')}</SectionTitle>
+    <div className="stack">
+      <SectionTitle icon="repeat">{t(PLANS.find((x) => x.key === plan)?.title || 'Новая подписка')}</SectionTitle>
       <div className="small muted">{t('Выносим мусор по расписанию, вам ничего не нужно заказывать. Скидка {p}% на каждый вынос. Заказ создаётся автоматически утром в выбранные дни.', { p: settings.subscriptionDiscountPercent })}</div>
       <div>
         <div className="small muted" style={{ marginBottom: 6 }}>{t('Дни недели')} · {t('по воскресеньям не выносим')}</div>
