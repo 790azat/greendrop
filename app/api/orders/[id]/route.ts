@@ -1,7 +1,7 @@
 import { q, q1 } from '@/lib/db';
 import { err, handler, ok, requireRole } from '@/lib/http';
 import { loadOrder, onOrderDone, pushHistory, saveOrder } from '@/lib/orders';
-import { STATUS_LABEL, money, stepsFor } from '@/lib/domain';
+import { STATUS_LABEL, isOnline, money, stepsFor } from '@/lib/domain';
 import { pushToRole, pushToUser } from '@/lib/push';
 import { charge, credit } from '@/lib/wallet';
 
@@ -39,7 +39,7 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
         await credit(o.clientId, o.price, 'refund', `Возврат за заказ №${o.num}`, o.id);
         o.paymentStatus = 'refunded';
         pushHistory(o, `Возврат ${money(o.price, o.currency)} на баланс`, 'GreenDrop');
-      } else if (o.paymentStatus === 'paid' && o.payment === 'online') o.paymentStatus = 'refunded';
+      } else if (o.paymentStatus === 'paid' && isOnline(o.payment)) o.paymentStatus = 'refunded';
       pushHistory(o, 'Заказ отменён' + (o.cancelReason ? `: ${o.cancelReason}` : ''), s.name);
       await saveOrder(o);
       if (s.role === 'admin') await pushToUser(o.clientId, { title: `Заказ №${o.num}`, body: 'Заказ отменён', url: '/client' });
@@ -126,7 +126,7 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
       }
       if (o.paymentStatus === 'paid') return err('Заказ уже оплачен');
       if (fromWallet && !(await charge(s.uid, o.price, 'order', `Оплата заказа №${o.num}`, o.id))) return err('Недостаточно средств на балансе');
-      o.payment = fromWallet ? 'wallet' : 'online';
+      o.payment = fromWallet ? 'wallet' : provider === 'arca' ? 'online' : provider;
       o.paymentStatus = 'paid';
       o.paidAt = new Date().toISOString();
       o.paymentProvider = provider;

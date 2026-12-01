@@ -12,6 +12,7 @@ const P: Record<string, string> = {
   calendar: 'M4 6h16v15H4zM4 10h16M8 3v4M16 3v4',
   camera: 'M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1ZM12 17a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z',
   pin: 'M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21ZM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z',
+  timer: 'M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM12 9v4l2.5 2M10 2h4M12 2v3M18.5 6.5 20 5',
   clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 7v5l3 2',
   zap: 'M13 2 4 14h7l-1 8 9-12h-7l1-8Z',
   card: 'M3 6h18v12H3zM3 10h18M7 15h3',
@@ -88,3 +89,13 @@ export function IconBox({ n, tone = 'green', size = 40 }: { n: IconName | string
 
 export const SERVICE_ICON: Record<string, IconName> = { trash: 'trash', recycle: 'recycle', bulky: 'sofa' };
 export const PAY_ICON: Record<string, IconName> = { wallet: 'wallet', online: 'card', cash: 'cash', card: 'transfer' };
+/** brand logos for payment providers (files in public/pay) */
+export const PAY_LOGO: Record<string, string> = { idram: '/pay/idram.png', telcell: '/pay/telcell.png' };
+
+/** Payment method mark: provider logo when there is one, otherwise a line icon in a soft box */
+export function PayMark({ p, size = 40 }: { p: string; size?: number }) {
+  const logo = PAY_LOGO[p];
+  if (logo) return <img src={logo} alt="" width={size} height={size} style={{ flex: 'none', borderRadius: Math.round(size * 0.3), display: 'block' }} />;
+  if (size < 24) return <I n={PAY_ICON[p] || 'card'} size={size} />;
+  return <IconBox n={PAY_ICON[p] || 'card'} size={size} />;
+}

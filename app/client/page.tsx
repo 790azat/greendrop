@@ -7,29 +7,40 @@ import { AddressFields, emptyAddress } from '@/components/AddressFields';
 import { PayModal } from '@/components/Pay';
 import { PushToggle } from '@/components/Push';
 import {
-  Disclosure, Icon, MenuRow, Modal, PhotoButton, PhotoList, Progress, SectionTitle, Spinner, TabBar, api, fmtDate, logout, t, toast, useMe, usePoll,
+  Disclosure, Icon, MenuRow, Modal, PhotoButton, PhotoList, Progress, SectionTitle, Spinner, api, fmtDate, logout, t, toast, useMe, usePoll,
 } from '@/components/ui';
-import { I, IconBox, PAY_ICON, SERVICE_ICON } from '@/components/Icons';
+import { I, IconBox, PAY_ICON, PayMark, SERVICE_ICON } from '@/components/Icons';
 import { Onboarding } from '@/components/Onboarding';
 import { LangSwitch, useLang } from '@/components/i18n';
-import { PAYMENT_LABEL, SERVICES, SIZE_LABEL, Settings, WEEKDAYS, money } from '@/lib/domain';
+import { PAID_IN_APP, PAYMENTS, PAYMENT_LABEL, SERVICES, isOnline, SIZE_LABEL, Settings, WEEKDAYS, money } from '@/lib/domain';
 
 const MapView = dynamic(() => import('@/components/MapView'), { ssr: false });
 const ACTIVE = (s: string) => !['done', 'cancelled'].includes(s);
 // old tab names (links, bookmarks) → the merged screens
-const TAB_ALIAS: Record<string, string> = { orders: 'home', subs: 'home', wallet: 'profile', new: 'new', home: 'home', profile: 'profile' };
-const PAY_SHORT: Record<string, string> = { wallet: 'Баланс', online: 'Онлайн', cash: 'Наличные', card: 'Перевод' };
+const TAB_ALIAS: Record<string, string> = { orders: 'new', home: 'new', new: 'new', subs: 'subs', wallet: 'profile', profile: 'profile' };
+const ON_STYLE = { background: 'var(--g50)', color: 'var(--g700)' };
+/** subscription plans offered from the main screen (days: 0 = Monday) */
+const PLANS = [
+  { key: 'daily', title: 'Каждый день', days: [0, 1, 2, 3, 4, 5, 6] },
+  { key: 'x3', title: '3 раза в неделю', days: [0, 2, 4] },
+  { key: 'x2', title: '2 раза в неделю', days: [1, 4] },
+  { key: 'x1', title: '1 раз в неделю', days: [5] },
+];
+const PAY_SHORT: Record<string, string> = { wallet: 'Баланс', idram: 'Idram', telcell: 'Telcell', online: 'Картой', cash: 'Наличные', card: 'Перевод' };
 
 export default function ClientPage() {
   useLang();
   const { me, reload: reloadMe } = useMe();
-  const [tab, setTabRaw] = useState('home');
+  const [tab, setTabRaw] = useState('new');
+  const [orderKey, setOrderKey] = useState(0);
+  const [subPreset, setSubPreset] = useState<string | null>(null);
   const [orders, setOrders] = useState<any[] | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [walletVersion, setWalletVersion] = useState(0);
   const [pay, setPay] = useState<{ order?: any; purpose: 'order' | 'tip' | 'topup'; amount: number } | null>(null);
   const [tour, setTour] = useState(false);
-  const setTab = (k: string) => {
+  const setTab = (k: string, preset: string | null = null) => {
+    setSubPreset(preset);
     setTabRaw(k);
     window.scrollTo({ top: 0 });
   };
@@ -51,34 +62,63 @@ export default function ClientPage() {
   const cur = me.settings.currency;
 
   return (
-    <div className="shell">
+    <div className="shell notabs">
       <Onboarding kind="client" force={tour} onClose={() => setTour(false)} />
       <div className="topbar">
         <Brand />
-        <button className="chip" onClick={() => setTab('profile')} style={{ fontWeight: 700 }} aria-label={t('Баланс')}>
-          <I n="wallet" size={16} style={{ color: 'var(--g600)' }} />{money(me.user.balance, cur)}
-        </button>
+        <div className="row" style={{ gap: 8 }}>
+          <button
+            className="iconbtn"
+            onClick={() => setTab('subs')}
+            aria-label={t('Подписка')}
+            title={t('Подписка')}
+            aria-current={tab === 'subs' ? 'page' : undefined}
+            style={tab === 'subs' ? ON_STYLE : undefined}
+          >
+            <I n="timer" size={22} />
+          </button>
+          <button className="chip" onClick={() => setTab('profile')} style={{ fontWeight: 700, whiteSpace: 'nowrap' }} aria-label={t('Баланс')}>
+            <I n="wallet" size={16} style={{ color: 'var(--g600)' }} />{money(me.user.balance, cur)}
+          </button>
+          <button
+            className="iconbtn"
+            onClick={() => setTab('profile')}
+            aria-label={t('Профиль')}
+            title={t('Профиль')}
+            aria-current={tab === 'profile' ? 'page' : undefined}
+            style={tab === 'profile' ? ON_STYLE : undefined}
+          >
+            <I n="user" size={22} />
+          </button>
+        </div>
       </div>
       {me.user.demo && <div className="banner row"><I n="info" size={18} />{t('Вы в демо-аккаунте клиента. Попробуйте оформить заказ и откройте демо исполнителя в другой вкладке.')}</div>}
 
-      {tab === 'home' && (
-        <Home
-          me={me}
-          orders={orders}
-          onNew={() => setTab('new')}
-          onOpen={setOpenId}
-          onPay={(o) => setPay({ order: o, purpose: 'order', amount: o.price })}
-        />
+      {tab !== 'new' && (
+        <button className="btn plain" style={{ marginBottom: 8, paddingLeft: 0 }} onClick={() => setTab('new')}>
+          <I n="back" size={18} />{t('Назад')}
+        </button>
       )}
+      {tab === 'subs' && <SubsScreen key={subPreset || ''} me={me} preset={subPreset} />}
 
+      {tab === 'new' && <ScheduleCta me={me} onPick={(service) => setTab('subs', service)} />}
+
+      {tab === 'new' && active.length > 0 && (
+        <div className="stack" style={{ marginBottom: 24 }}>
+          <div className="label">{t('Активные заказы')}</div>
+          {active.map((o) => <OrderCard key={o.id} o={o} onOpen={setOpenId} onPay={(o) => setPay({ order: o, purpose: 'order', amount: o.price })} />)}
+        </div>
+      )}
       {tab === 'new' && (
         <NewOrder
+          key={orderKey}
           me={me}
           onCreated={(o) => {
             load();
             reloadMe();
-            setTab('home');
-            if (o.payment === 'online' && o.price > 0) setPay({ order: o, purpose: 'order', amount: o.price });
+            setOrderKey((k) => k + 1);
+            setTab('new');
+            if (isOnline(o.payment) && o.price > 0) setPay({ order: o, purpose: 'order', amount: o.price });
             else toast(t('Заказ создан! Ищем исполнителя'));
           }}
         />
@@ -94,6 +134,7 @@ export default function ClientPage() {
             </div>
           </div>
           <Wallet key={walletVersion} me={me} onTopup={(amount) => setPay({ purpose: 'topup', amount })} />
+          <History orders={orders} onOpen={setOpenId} />
 
           <div className="label">{t('Настройки')}</div>
           <div className="menu">
@@ -116,8 +157,6 @@ export default function ClientPage() {
                 <dt>{t('1 мешок')}</dt><dd>{money(me.settings.basePrice, cur)}</dd>
                 <dt>{t('Каждый следующий')}</dt><dd>+{money(me.settings.extraBagPrice, cur)}</dd>
                 <dt>{t('Большой мешок')}</dt><dd>+{money(me.settings.largeBagExtra, cur)} / {t('шт')}</dd>
-                <dt>{t('Вторсырьё')}</dt><dd>{money(me.settings.recyclePrice, cur)} / {t('мешок')}</dd>
-                <dt>{t('Крупногабарит')}</dt><dd>{money(me.settings.bulkyItemPrice, cur)} / {t('предмет')}</dd>
                 <dt>{t('Срочно')}</dt><dd>+{money(me.settings.expressPrice, cur)}</dd>
                 <dt>{t('Подписка')}</dt><dd>{t('−{p}% на каждый вынос', { p: me.settings.subscriptionDiscountPercent })}</dd>
               </dl>
@@ -155,16 +194,6 @@ export default function ClientPage() {
           }}
         />
       )}
-
-      <TabBar
-        value={tab}
-        onChange={setTab}
-        tabs={[
-          { key: 'home', label: t('Главная'), icon: Icon.home, dot: active.length },
-          { key: 'new', label: t('Заказать'), icon: Icon.plus, primary: true },
-          { key: 'profile', label: t('Профиль'), icon: Icon.user },
-        ]}
-      />
     </div>
   );
 }
@@ -181,7 +210,7 @@ function OrderCard({ o, onOpen, onPay }: { o: any; onOpen: (id: string) => void;
         </div>
         <b>{money(o.price, o.currency)}</b>
       </div>
-      {o.payment === 'online' && o.paymentStatus === 'pending' && o.status !== 'cancelled' && (
+      {isOnline(o.payment) && o.paymentStatus === 'pending' && o.status !== 'cancelled' && (
         <button className="btn sm" onClick={(e) => { e.stopPropagation(); onPay(o); }}>
           <I n="card" size={18} />{t('Оплатить {sum}', { sum: money(o.price, o.currency) })}
         </button>
@@ -190,55 +219,68 @@ function OrderCard({ o, onOpen, onPay }: { o: any; onOpen: (id: string) => void;
   );
 }
 
-function Home({ me, orders, onNew, onOpen, onPay }: { me: any; orders: any[] | null; onNew: () => void; onOpen: (id: string) => void; onPay: (o: any) => void }) {
-  const [all, setAll] = useState(false);
-  const active = (orders || []).filter((o) => ACTIVE(o.status));
-  const past = (orders || []).filter((o) => !ACTIVE(o.status));
-  const first = me.user.name?.split(' ')[0];
+/** Big green "Schedule" button on the main screen; opens a dropdown of plans that start a subscription */
+function ScheduleCta({ me, onPick }: { me: any; onPick: (plan: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const s: Settings = me.settings;
+  const perVisit = Math.round(s.basePrice * (1 - (s.subscriptionDiscountPercent || 0) / 100));
+  return (
+    <div style={{ marginBottom: 24 }}>
+      <button className="cta" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <span className="ibox"><I n="timer" size={26} /></span>
+        <span className="grow"><b>{t('Подписка|tab')}</b><span className="s">{t('Вынос по расписанию · −{p}%', { p: s.subscriptionDiscountPercent })}</span></span>
+        <I n="down" size={22} style={{ transition: 'transform .2s', transform: open ? 'rotate(180deg)' : undefined }} />
+      </button>
+      {open && (
+        <div className="menu" style={{ marginTop: 10 }}>
+          {PLANS.map((p) => (
+            <MenuRow
+              key={p.key}
+              icon="calendar"
+              title={t(p.title)}
+              hint={`${p.days.map((d) => t(WEEKDAYS[d])).join(', ')} · ≈ ${t('{sum} в месяц', { sum: money(Math.round(perVisit * p.days.length * 4.3), s.currency) })}`}
+              onClick={() => onPick(p.key)}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SubsScreen({ me, preset }: { me: any; preset?: string | null }) {
   return (
     <div className="stack">
       <div>
-        <h1 style={{ margin: 0 }}>{t('Привет, {name}!', { name: first })}</h1>
-        <div className="muted">{active.length ? t('Следим за вашим заказом') : t('Что вынесем сегодня?')}</div>
+        <h1 style={{ margin: 0 }}>{t('Подписка')}</h1>
+        <div className="muted">{t('Выбираете дни, заказ создаётся сам. Скидка {p}%', { p: me.settings.subscriptionDiscountPercent })}</div>
       </div>
-      <button className="cta" onClick={onNew}>
-        <span className="ibox"><I n="trash" size={26} /></span>
-        <span className="grow"><b>{t('Вынести мусор')}</b><span className="s">{t('Заказ за минуту · от {sum}', { sum: money(me.settings.basePrice, me.settings.currency) })}</span></span>
-        <I n="chevron" size={22} />
-      </button>
-
-      {orders === null ? (
-        <Spinner />
-      ) : (
-        <>
-          {active.length > 0 && (
-            <>
-              <div className="label">{t('Активные заказы')}</div>
-              {active.map((o) => <OrderCard key={o.id} o={o} onOpen={onOpen} onPay={onPay} />)}
-            </>
-          )}
-          <Subscriptions me={me} />
-          {past.length > 0 && (
-            <>
-              <div className="label">{t('История')}</div>
-              <div className="menu">
-                {(all ? past : past.slice(0, 4)).map((o) => (
-                  <MenuRow
-                    key={o.id}
-                    icon={SERVICE_ICON[o.service || 'trash']}
-                    tone={o.status === 'cancelled' ? 'gray' : 'green'}
-                    title={`${o.address?.street || ''}, ${o.address?.house || ''}`}
-                    hint={`${fmtDate(o.completedAt || o.createdAt)} · ${o.status === 'cancelled' ? t('Отменён') : money(o.price, o.currency)}`}
-                    onClick={() => onOpen(o.id)}
-                  />
-                ))}
-              </div>
-              {past.length > 4 && !all && <button className="btn plain block" onClick={() => setAll(true)}>{t('Показать все ({n})', { n: past.length })}</button>}
-            </>
-          )}
-        </>
-      )}
+      <Subscriptions me={me} preset={preset} />
     </div>
+  );
+}
+
+function History({ orders, onOpen }: { orders: any[] | null; onOpen: (id: string) => void }) {
+  const [all, setAll] = useState(false);
+  const past = (orders || []).filter((o) => !ACTIVE(o.status));
+  if (!past.length) return null;
+  return (
+    <>
+      <div className="label">{t('История заказов')}</div>
+      <div className="menu">
+        {(all ? past : past.slice(0, 4)).map((o) => (
+          <MenuRow
+            key={o.id}
+            icon={SERVICE_ICON[o.service || 'trash']}
+            tone={o.status === 'cancelled' ? 'gray' : 'green'}
+            title={`${o.address?.street || ''}, ${o.address?.house || ''}`}
+            hint={`${fmtDate(o.completedAt || o.createdAt)} · ${o.status === 'cancelled' ? t('Отменён') : money(o.price, o.currency)}`}
+            onClick={() => onOpen(o.id)}
+          />
+        ))}
+      </div>
+      {past.length > 4 && !all && <button className="btn plain block" onClick={() => setAll(true)}>{t('Показать все ({n})', { n: past.length })}</button>}
+    </>
   );
 }
 
@@ -253,18 +295,6 @@ function useQuote(body: any) {
   return qt;
 }
 
-function ServicePicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  return (
-    <div className="tiles">
-      {Object.entries(SERVICES).map(([k, v]) => (
-        <button key={k} type="button" className={`tile ${value === k ? 'on' : ''}`} onClick={() => onChange(k)} aria-pressed={value === k}>
-          <span className="ibox"><I n={SERVICE_ICON[k]} size={20} /></span>
-          <span>{t(v.title)}</span>
-        </button>
-      ))}
-    </div>
-  );
-}
 
 function QuoteLines({ qt, cur }: { qt: any; cur: string }) {
   if (!qt) return null;
@@ -294,11 +324,12 @@ function NewOrder({ me, onCreated }: { me: any; onCreated: (o: any) => void }) {
   const settings: Settings = me.settings;
   const cur = settings.currency;
   const addresses = me.user.addresses || [];
-  const [service, setService] = useState('trash');
+  // only household trash is offered now (recycling and bulky items were removed)
+  const service: string = 'trash';
   const [addr, setAddr] = useState<any>(emptyAddress(settings, addresses[0]));
   const [bags, setBags] = useState(1);
   const [size, setSize] = useState('medium');
-  const [bulky, setBulky] = useState(false);
+  const bulky = false;
   const [whenMode, setWhenMode] = useState<'asap' | 'time'>('asap');
   const [whenTime, setWhenTime] = useState('');
   const [express, setExpress] = useState(false);
@@ -345,7 +376,6 @@ function NewOrder({ me, onCreated }: { me: any; onCreated: (o: any) => void }) {
 
       <div className="card stack">
         <SectionTitle icon="trash">{t('Что выносим')}</SectionTitle>
-        <ServicePicker value={service} onChange={setService} />
         <div className="small muted">{t(SERVICES[service].hint)}</div>
         <div className="row between">
           <span style={{ fontWeight: 600 }}>{service === 'bulky' ? t('Количество предметов') : t('Количество мешков')}</span>
@@ -358,11 +388,6 @@ function NewOrder({ me, onCreated }: { me: any; onCreated: (o: any) => void }) {
                 <button key={k} type="button" className={`chip ${size === k ? 'on' : ''}`} onClick={() => setSize(k)}>{t(v)}</button>
               ))}
             </div>
-            <label className="check">
-              <I n="sofa" size={20} style={{ color: 'var(--g600)' }} />
-              <span className="grow">{t('Плюс один крупный предмет')}<div className="small muted">+{money(settings.bulkyPrice, cur)}</div></span>
-              <input type="checkbox" checked={bulky} onChange={(e) => setBulky(e.target.checked)} />
-            </label>
           </>
         ) : (
           <div className="small muted">{t('Цена: {sum} за {unit}', { sum: money(service === 'bulky' ? settings.bulkyItemPrice : settings.recyclePrice, cur), unit: t(unit) })}</div>
@@ -408,9 +433,9 @@ function NewOrder({ me, onCreated }: { me: any; onCreated: (o: any) => void }) {
       <div className="card stack">
         <SectionTitle icon="wallet">{t('Оплата')}</SectionTitle>
         <div className="tiles" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
-          {['wallet', 'online', 'cash', 'card'].map((p) => (
+          {PAYMENTS.map((p) => (
             <button key={p} type="button" className={`tile ${payment === p ? 'on' : ''}`} onClick={() => setPayment(p)} aria-pressed={payment === p} title={t(PAYMENT_LABEL[p])}>
-              <span className="ibox"><I n={PAY_ICON[p]} size={20} /></span>
+              <PayMark p={p} />
               <span>{t(PAY_SHORT[p])}</span>
             </button>
           ))}
@@ -447,7 +472,7 @@ function NewOrder({ me, onCreated }: { me: any; onCreated: (o: any) => void }) {
           <div className="tot">{qt ? money(qt.total, cur) : '…'}</div>
         </div>
         <button className="btn lg" onClick={submit} disabled={busy}>
-          {busy ? <span className="spin" /> : <><I n="check" size={20} stroke={2.6} />{payment === 'online' || payment === 'wallet' ? t('Заказать и оплатить') : t('Заказать вынос')}</>}
+          {busy ? <span className="spin" /> : <><I n="check" size={20} stroke={2.6} />{PAID_IN_APP(payment) ? t('Заказать и оплатить') : t('Заказать вынос')}</>}
         </button>
       </div>
     </div>
@@ -479,7 +504,7 @@ function ClientOrderModal({
   return (
     <Modal title={t('Заказ №{n}', { n: o.num })} onClose={onClose}>
       <div className="stack">
-        {o.payment === 'online' && o.paymentStatus === 'pending' && o.status !== 'cancelled' && (
+        {isOnline(o.payment) && o.paymentStatus === 'pending' && o.status !== 'cancelled' && (
           <button className="btn block lg" onClick={() => onPay('order', o.price)}><I n="card" size={20} />{t('Оплатить {sum}', { sum: money(o.price, o.currency) })}</button>
         )}
         {showMap && (
@@ -530,10 +555,10 @@ function ClientOrderModal({
   );
 }
 
-function Subscriptions({ me }: { me: any }) {
+function Subscriptions({ me, preset }: { me: any; preset?: string | null }) {
   const settings: Settings = me.settings;
   const [subs, setSubs] = useState<any[] | null>(null);
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState(!!preset);
   const load = () => api('/api/subscriptions').then((d) => setSubs(d.subscriptions)).catch(() => setSubs([]));
   useEffect(() => {
     load();
@@ -551,7 +576,7 @@ function Subscriptions({ me }: { me: any }) {
   return (
     <>
       <div className="label">{t('Регулярный вынос')}</div>
-      {creating && <NewSubscription me={me} onDone={() => { setCreating(false); load(); toast(t('Подписка оформлена')); }} onCancel={() => setCreating(false)} />}
+      {creating && <NewSubscription me={me} plan={preset || undefined} onDone={() => { setCreating(false); load(); toast(t('Подписка оформлена')); }} onCancel={() => setCreating(false)} />}
       {subs === null ? null : subs.length === 0 && !creating ? (
         <div className="menu">
           <MenuRow
@@ -582,7 +607,7 @@ function Subscriptions({ me }: { me: any }) {
               <div className="meta">
                 <span><I n="clock" size={14} />{s.time}</span>
                 <span><I n="bag" size={14} />{s.bags} {t(SERVICES[s.service]?.unit)}</span>
-                <span><I n={PAY_ICON[s.payment] || 'cash'} size={14} />{t(PAY_SHORT[s.payment] || s.payment)}</span>
+                <span><PayMark p={s.payment} size={14} />{t(PAY_SHORT[s.payment] || s.payment)}</span>
               </div>
               <b className="small">{t('{sum} за вынос', { sum: money(s.perVisit, settings.currency) })}</b>
             </div>
@@ -598,11 +623,11 @@ function Subscriptions({ me }: { me: any }) {
   );
 }
 
-function NewSubscription({ me, onDone, onCancel }: { me: any; onDone: () => void; onCancel: () => void }) {
+function NewSubscription({ me, plan, onDone, onCancel }: { me: any; plan?: string; onDone: () => void; onCancel: () => void }) {
   const settings: Settings = me.settings;
-  const [service, setService] = useState('trash');
+  const service: string = 'trash';
   const [addr, setAddr] = useState<any>(emptyAddress(settings, me.user.addresses?.[0]));
-  const [days, setDays] = useState<number[]>([0, 2, 4]);
+  const [days, setDays] = useState<number[]>(PLANS.find((x) => x.key === plan)?.days || [0, 2, 4]);
   const [time, setTime] = useState('09:00');
   const [bags, setBags] = useState(1);
   const [payment, setPayment] = useState('online');
@@ -622,7 +647,6 @@ function NewSubscription({ me, onDone, onCancel }: { me: any; onDone: () => void
     <div className="card stack">
       <SectionTitle icon="repeat">{t('Новая подписка')}</SectionTitle>
       <div className="small muted">{t('Выносим мусор по расписанию, вам ничего не нужно заказывать. Скидка {p}% на каждый вынос. Заказ создаётся автоматически утром в выбранные дни.', { p: settings.subscriptionDiscountPercent })}</div>
-      <ServicePicker value={service} onChange={setService} />
       <div>
         <div className="small muted" style={{ marginBottom: 6 }}>{t('Дни недели')}</div>
         <div className="chips">
@@ -643,9 +667,12 @@ function NewSubscription({ me, onDone, onCancel }: { me: any; onDone: () => void
         </label>
       </div>
       <AddressFields addr={addr} setAddr={setAddr} settings={settings} />
-      <div className="seg">
-        {['wallet', 'online', 'cash'].map((p) => (
-          <button key={p} type="button" className={payment === p ? 'on' : ''} onClick={() => setPayment(p)}>{p === 'wallet' ? t('С баланса') : p === 'online' ? t('Онлайн') : t('Наличными')}</button>
+      <div className="tiles" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
+        {PAYMENTS.map((p) => (
+          <button key={p} type="button" className={`tile ${payment === p ? 'on' : ''}`} onClick={() => setPayment(p)} aria-pressed={payment === p} title={t(PAYMENT_LABEL[p])}>
+            <PayMark p={p} />
+            <span>{t(PAY_SHORT[p])}</span>
+          </button>
         ))}
       </div>
       {qt && (

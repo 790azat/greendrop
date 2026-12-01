@@ -63,6 +63,9 @@ export const SERVICES: Record<string, { title: string; icon: string; hint: strin
   bulky: { title: 'Крупногабарит', icon: '🛋️', hint: 'Мебель, коробки, техника, строительный мусор', unit: 'предм.' },
 };
 
+/** services clients can order now; recycling and bulky items stay only as labels for old orders */
+export const OFFERED_SERVICES = ['trash'];
+
 export type Zone = { id: string; name: string; extra: number };
 export type Promo = { code: string; type: 'percent' | 'fixed'; value: number; maxUses: number; used: number; active: boolean };
 
@@ -193,12 +196,17 @@ export function calcPrice(s: Settings, o: OrderInput) {
 export const WEEKDAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 export const PAYMENT_LABEL: Record<string, string> = {
   cash: 'Наличными исполнителю',
-  online: 'Онлайн (Idram / ArCa / Telcell)',
+  online: 'Банковская карта (ArCa / Visa / Mastercard)',
+  idram: 'Idram',
+  telcell: 'Telcell Wallet',
   card: 'Переводом исполнителю',
   wallet: 'С баланса в приложении',
 };
-export const PAYMENTS = ['wallet', 'online', 'cash', 'card'];
-export const PAID_IN_APP = (p?: string) => p === 'online' || p === 'wallet';
+/** payment methods offered to clients (cash and transfer to the worker were removed) */
+export const PAYMENTS = ['wallet', 'idram', 'telcell', 'online'];
+/** paid online through a payment provider (card, Idram or Telcell) */
+export const isOnline = (p?: string) => p === 'online' || p === 'idram' || p === 'telcell';
+export const PAID_IN_APP = (p?: string) => isOnline(p) || p === 'wallet';
 
 export function money(n: number, cur: string) {
   return `${Math.round(n || 0).toLocaleString('ru-RU')} ${cur}`;

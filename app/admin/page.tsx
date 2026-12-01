@@ -6,7 +6,7 @@ import { OrderSummary, Timeline } from '@/components/OrderDetails';
 import { Badge, Modal, Spinner, api, addrLine, fmtDate, logout, t, toast, useMe, usePoll } from '@/components/ui';
 import { LangSwitch, locale, useLang } from '@/components/i18n';
 import { I } from '@/components/Icons';
-import { PAYMENT_LABEL, SERVICES, WEEKDAYS, money } from '@/lib/domain';
+import { PAID_IN_APP, PAYMENT_LABEL, SERVICES, WEEKDAYS, money } from '@/lib/domain';
 
 const MapView = dynamic(() => import('@/components/MapView'), { ssr: false });
 
@@ -167,7 +167,7 @@ function Overview({ orders, workers, clients, cur, onOpen, pending, goWorkers }:
         <div className="stat"><div className="l">{t('Выручка')}</div><div className="v">{money(revenue, cur)}</div></div>
         <div className="stat"><div className="l">{t('Выплаты исполнителям')}</div><div className="v">{money(payout, cur)}</div></div>
         <div className="stat"><div className="l">{t('Доход сервиса')}</div><div className="v">{money(revenue - payout, cur)}</div></div>
-        <div className="stat"><div className="l">{t('Оплачено в приложении')}</div><div className="v">{money(orders.filter((o: any) => (o.payment === 'online' || o.payment === 'wallet') && o.paymentStatus === 'paid').reduce((a: number, o: any) => a + (o.price || 0), 0), cur)}</div></div>
+        <div className="stat"><div className="l">{t('Оплачено в приложении')}</div><div className="v">{money(orders.filter((o: any) => PAID_IN_APP(o.payment) && o.paymentStatus === 'paid').reduce((a: number, o: any) => a + (o.price || 0), 0), cur)}</div></div>
         <div className="stat"><div className="l">{t('Чаевые')}</div><div className="v">{money(orders.reduce((a: number, o: any) => a + (o.tip || 0), 0), cur)}</div></div>
         <div className="stat"><div className="l">{t('Средняя оценка')}</div><div className="v">{avg} ★</div></div>
         <div className="stat"><div className="l">{t('Активных исполнителей')}</div><div className="v">{workers.filter((w: any) => w.active).length}</div></div>
