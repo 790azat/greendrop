@@ -9,7 +9,7 @@ export const POST = handler(async (req: Request) => {
   if (!demoLoginEnabled()) return err('Демо-вход отключён', 403);
   const { role } = await req.json();
   if (role === 'admin') {
-    await setSession({ uid: 'admin', role: 'admin', name: 'Администратор (демо)' });
+    await setSession({ uid: 'admin', role: 'admin', name: 'Администратор (демо)', demo: true });
     return ok({ role });
   }
   const acc = role === 'worker' ? DEMO.worker : DEMO.client;

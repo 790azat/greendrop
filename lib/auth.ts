@@ -7,7 +7,7 @@ export const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin123';
 const COOKIE = 'gd_session';
 
 export type Role = 'client' | 'worker' | 'admin';
-export type Session = { uid: string; role: Role; name: string };
+export type Session = { uid: string; role: Role; name: string; demo?: boolean };
 
 export function hashPin(pin: string) {
   const salt = crypto.randomBytes(8).toString('hex');
