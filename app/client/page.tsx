@@ -225,14 +225,14 @@ function ScheduleCta({ me, onPick }: { me: any; onPick: (plan: string) => void }
   const s: Settings = me.settings;
   const perVisit = Math.round(s.basePrice * (1 - (s.subscriptionDiscountPercent || 0) / 100));
   return (
-    <div style={{ marginBottom: 24 }}>
+    <div className={`dd ${open ? 'open' : ''}`}>
       <button className="cta" onClick={() => setOpen(!open)} aria-expanded={open}>
         <span className="ibox"><I n="timer" size={26} /></span>
         <span className="grow"><b>{t('Подписка|tab')}</b><span className="s">{t('Вынос по расписанию · −{p}%', { p: s.subscriptionDiscountPercent })}</span></span>
         <I n="down" size={22} style={{ transition: 'transform .2s', transform: open ? 'rotate(180deg)' : undefined }} />
       </button>
-      {open && (
-        <div className="menu" style={{ marginTop: 10 }}>
+      <div className="dd-list" aria-hidden={!open}>
+        <div className="in">
           {PLANS.map((p) => (
             <MenuRow
               key={p.key}
@@ -243,7 +243,7 @@ function ScheduleCta({ me, onPick }: { me: any; onPick: (plan: string) => void }
             />
           ))}
         </div>
-      )}
+      </div>
     </div>
   );
 }
