@@ -194,6 +194,9 @@ export function calcPrice(s: Settings, o: OrderInput) {
 }
 
 export const WEEKDAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+/** Sunday is a day off: no pickups, no subscription days */
+export const DAY_OFF = 6;
+export const WORK_DAYS = [0, 1, 2, 3, 4, 5];
 export const PAYMENT_LABEL: Record<string, string> = {
   cash: 'Наличными исполнителю',
   online: 'Банковская карта (ArCa / Visa / Mastercard)',

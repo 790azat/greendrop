@@ -2,7 +2,7 @@ import { q, q1 } from '@/lib/db';
 import { newId } from '@/lib/auth';
 import { err, handler, ok, requireRole } from '@/lib/http';
 import { cleanAddress, ensureSubscriptionOrders, getSettings } from '@/lib/orders';
-import { OFFERED_SERVICES, PAYMENTS, SERVICES, quote } from '@/lib/domain';
+import { OFFERED_SERVICES, WORK_DAYS, PAYMENTS, SERVICES, quote } from '@/lib/domain';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,7 +33,7 @@ export const POST = handler(async (req: Request) => {
   const settings = await getSettings();
   const address = cleanAddress(b.address, settings);
   if (!address.street || !address.house || !address.floor || !address.apt) return err('Заполните адрес: улица, дом, этаж, квартира');
-  const days = (Array.isArray(b.days) ? b.days : []).map(Number).filter((d: number) => d >= 0 && d <= 6);
+  const days = (Array.isArray(b.days) ? b.days : []).map(Number).filter((d: number) => WORK_DAYS.includes(d));
   if (!days.length) return err('Выберите хотя бы один день недели');
   const time = /^\d{2}:\d{2}$/.test(b.time) ? b.time : '09:00';
   const service = OFFERED_SERVICES.includes(b.service) ? b.service : 'trash';
