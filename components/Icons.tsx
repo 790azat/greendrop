@@ -89,8 +89,8 @@ export function IconBox({ n, tone = 'green', size = 40 }: { n: IconName | string
 
 export const SERVICE_ICON: Record<string, IconName> = { trash: 'trash', recycle: 'recycle', bulky: 'sofa' };
 export const PAY_ICON: Record<string, IconName> = { wallet: 'wallet', online: 'card', cash: 'cash', card: 'transfer' };
-/** brand logos for payment providers (files in public/pay, replace with official artwork) */
-export const PAY_LOGO: Record<string, string> = { idram: '/pay/idram.svg', telcell: '/pay/telcell.svg' };
+/** brand logos for payment providers (files in public/pay) */
+export const PAY_LOGO: Record<string, string> = { idram: '/pay/idram.png', telcell: '/pay/telcell.png' };
 
 /** Payment method mark: provider logo when there is one, otherwise a line icon in a soft box */
 export function PayMark({ p, size = 40 }: { p: string; size?: number }) {
