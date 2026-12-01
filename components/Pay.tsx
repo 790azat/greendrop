@@ -2,11 +2,12 @@
 import { useState } from 'react';
 import { Modal, api, t, toast } from './ui';
 import { money } from '@/lib/domain';
+import { PayMark } from './Icons';
 
 const PROVIDERS = [
-  { id: 'idram', name: 'Idram', hint: 'Кошелёк Idram', color: '#e3262f' },
-  { id: 'arca', name: 'ArCa / Visa / Mastercard', hint: 'Банковская карта', color: '#1d4ed8' },
-  { id: 'telcell', name: 'Telcell Wallet', hint: 'Кошелёк Telcell', color: '#f59e0b' },
+  { id: 'idram', mark: 'idram', name: 'Idram', hint: 'Кошелёк Idram' },
+  { id: 'telcell', mark: 'telcell', name: 'Telcell Wallet', hint: 'Кошелёк Telcell' },
+  { id: 'arca', mark: 'online', name: 'ArCa / Visa / Mastercard', hint: 'Банковская карта' },
 ];
 
 /**
@@ -34,7 +35,9 @@ export function PayModal({
   const cur = currency || order?.currency || '֏';
   const canWallet = purpose !== 'topup' && balance != null;
   const enough = (balance || 0) >= amount;
-  const [provider, setProvider] = useState(canWallet && enough ? 'wallet' : 'arca');
+  const [provider, setProvider] = useState(
+    order?.payment === 'idram' || order?.payment === 'telcell' ? order.payment : canWallet && enough ? 'wallet' : 'arca',
+  );
   const [step, setStep] = useState<'choose' | 'processing' | 'done'>('choose');
 
   async function pay() {
@@ -66,7 +69,7 @@ export function PayModal({
             {canWallet && (
               <label className="check" style={{ borderColor: provider === 'wallet' ? 'var(--g500)' : undefined, opacity: enough ? 1 : 0.6 }}>
                 <input type="radio" name="prov" checked={provider === 'wallet'} disabled={!enough} onChange={() => setProvider('wallet')} />
-                <span style={{ fontSize: 18 }}>👛</span>
+                <PayMark p="wallet" size={32} />
                 <span className="grow">
                   <b>{t('Баланс GreenDrop')}</b>
                   <div className="small muted">
@@ -79,7 +82,7 @@ export function PayModal({
             {PROVIDERS.map((p) => (
               <label key={p.id} className="check" style={{ borderColor: provider === p.id ? 'var(--g500)' : undefined }}>
                 <input type="radio" name="prov" checked={provider === p.id} onChange={() => setProvider(p.id)} />
-                <span style={{ width: 12, height: 12, borderRadius: 3, background: p.color }} />
+                <PayMark p={p.mark} size={32} />
                 <span className="grow"><b>{p.name}</b><div className="small muted">{t(p.hint)}</div></span>
               </label>
             ))}

@@ -1,6 +1,6 @@
 import { q, q1 } from './db';
 import { newId } from './auth';
-import { DEFAULT_SETTINGS, Settings, localDay, quote, SERVICES } from './domain';
+import { DEFAULT_SETTINGS, PAYMENTS, Settings, localDay, quote, SERVICES } from './domain';
 import { pushToRole } from './push';
 import { charge } from './wallet';
 import { tr } from './i18n';
@@ -93,7 +93,8 @@ export async function createOrder(
   const bulky = service === 'trash' && !!b.bulky;
   const express = (b.when === 'asap' || !b.when) && !!b.express;
   const when = b.when === 'asap' || !b.when ? 'asap' : str(b.when, 40);
-  const payment = ['cash', 'card', 'online', 'wallet'].includes(b.payment) ? b.payment : 'cash';
+  // cash and bank transfer are no longer offered; old orders keep their method
+  const payment = PAYMENTS.includes(b.payment) ? b.payment : 'online';
 
   const prevOrders = await q1<any>(`SELECT COUNT(*)::int AS n FROM orders WHERE client_id=$1 AND status<>'cancelled'`, [clientId]);
   const referralFirstOrder = !!user.data?.referredBy && (prevOrders?.n || 0) === 0;

@@ -9,29 +9,31 @@ import { PushToggle } from '@/components/Push';
 import {
   Disclosure, Icon, MenuRow, Modal, PhotoButton, PhotoList, Progress, SectionTitle, Spinner, api, fmtDate, logout, t, toast, useMe, usePoll,
 } from '@/components/ui';
-import { I, IconBox, PAY_ICON, SERVICE_ICON } from '@/components/Icons';
+import { I, IconBox, PAY_ICON, PayMark, SERVICE_ICON } from '@/components/Icons';
 import { Onboarding } from '@/components/Onboarding';
 import { LangSwitch, useLang } from '@/components/i18n';
-import { PAYMENT_LABEL, SERVICES, SIZE_LABEL, Settings, WEEKDAYS, money } from '@/lib/domain';
+import { PAID_IN_APP, PAYMENTS, PAYMENT_LABEL, SERVICES, isOnline, SIZE_LABEL, Settings, WEEKDAYS, money } from '@/lib/domain';
 
 const MapView = dynamic(() => import('@/components/MapView'), { ssr: false });
 const ACTIVE = (s: string) => !['done', 'cancelled'].includes(s);
 // old tab names (links, bookmarks) → the merged screens
 const TAB_ALIAS: Record<string, string> = { orders: 'new', home: 'new', new: 'new', subs: 'subs', wallet: 'profile', profile: 'profile' };
 const ON_STYLE = { background: 'var(--g50)', color: 'var(--g700)' };
-const PAY_SHORT: Record<string, string> = { wallet: 'Баланс', online: 'Онлайн', cash: 'Наличные', card: 'Перевод' };
+const PAY_SHORT: Record<string, string> = { wallet: 'Баланс', idram: 'Idram', telcell: 'Telcell', online: 'Картой', cash: 'Наличные', card: 'Перевод' };
 
 export default function ClientPage() {
   useLang();
   const { me, reload: reloadMe } = useMe();
   const [tab, setTabRaw] = useState('new');
   const [orderKey, setOrderKey] = useState(0);
+  const [subPreset, setSubPreset] = useState<string | null>(null);
   const [orders, setOrders] = useState<any[] | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [walletVersion, setWalletVersion] = useState(0);
   const [pay, setPay] = useState<{ order?: any; purpose: 'order' | 'tip' | 'topup'; amount: number } | null>(null);
   const [tour, setTour] = useState(false);
-  const setTab = (k: string) => {
+  const setTab = (k: string, preset: string | null = null) => {
+    setSubPreset(preset);
     setTabRaw(k);
     window.scrollTo({ top: 0 });
   };
@@ -90,7 +92,9 @@ export default function ClientPage() {
           <I n="back" size={18} />{t('Назад')}
         </button>
       )}
-      {tab === 'subs' && <SubsScreen me={me} />}
+      {tab === 'subs' && <SubsScreen key={subPreset || ''} me={me} preset={subPreset} />}
+
+      {tab === 'new' && <ScheduleCta me={me} onPick={(service) => setTab('subs', service)} />}
 
       {tab === 'new' && active.length > 0 && (
         <div className="stack" style={{ marginBottom: 24 }}>
@@ -107,7 +111,7 @@ export default function ClientPage() {
             reloadMe();
             setOrderKey((k) => k + 1);
             setTab('new');
-            if (o.payment === 'online' && o.price > 0) setPay({ order: o, purpose: 'order', amount: o.price });
+            if (isOnline(o.payment) && o.price > 0) setPay({ order: o, purpose: 'order', amount: o.price });
             else toast(t('Заказ создан! Ищем исполнителя'));
           }}
         />
@@ -201,7 +205,7 @@ function OrderCard({ o, onOpen, onPay }: { o: any; onOpen: (id: string) => void;
         </div>
         <b>{money(o.price, o.currency)}</b>
       </div>
-      {o.payment === 'online' && o.paymentStatus === 'pending' && o.status !== 'cancelled' && (
+      {isOnline(o.payment) && o.paymentStatus === 'pending' && o.status !== 'cancelled' && (
         <button className="btn sm" onClick={(e) => { e.stopPropagation(); onPay(o); }}>
           <I n="card" size={18} />{t('Оплатить {sum}', { sum: money(o.price, o.currency) })}
         </button>
@@ -210,14 +214,44 @@ function OrderCard({ o, onOpen, onPay }: { o: any; onOpen: (id: string) => void;
   );
 }
 
-function SubsScreen({ me }: { me: any }) {
+/** Big green "Schedule" button on the main screen; opens a dropdown of plans that start a subscription */
+function ScheduleCta({ me, onPick }: { me: any; onPick: (service: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const s: Settings = me.settings;
+  const k = 1 - (s.subscriptionDiscountPercent || 0) / 100;
+  const from: Record<string, number> = { trash: s.basePrice, recycle: s.recyclePrice, bulky: s.bulkyItemPrice };
+  return (
+    <div style={{ marginBottom: 24 }}>
+      <button className="cta" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <span className="ibox"><I n="timer" size={26} /></span>
+        <span className="grow"><b>{t('Подписка|tab')}</b><span className="s">{t('Вынос по расписанию · −{p}%', { p: s.subscriptionDiscountPercent })}</span></span>
+        <I n="down" size={22} style={{ transition: 'transform .2s', transform: open ? 'rotate(180deg)' : undefined }} />
+      </button>
+      {open && (
+        <div className="menu" style={{ marginTop: 10 }}>
+          {Object.entries(SERVICES).map(([key, v]) => (
+            <MenuRow
+              key={key}
+              icon={SERVICE_ICON[key]}
+              title={t(v.title)}
+              hint={t('от {sum} за вынос', { sum: money(Math.round(from[key] * k), s.currency) })}
+              onClick={() => onPick(key)}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SubsScreen({ me, preset }: { me: any; preset?: string | null }) {
   return (
     <div className="stack">
       <div>
         <h1 style={{ margin: 0 }}>{t('Подписка')}</h1>
         <div className="muted">{t('Выбираете дни, заказ создаётся сам. Скидка {p}%', { p: me.settings.subscriptionDiscountPercent })}</div>
       </div>
-      <Subscriptions me={me} />
+      <Subscriptions me={me} preset={preset} />
     </div>
   );
 }
@@ -411,9 +445,9 @@ function NewOrder({ me, onCreated }: { me: any; onCreated: (o: any) => void }) {
       <div className="card stack">
         <SectionTitle icon="wallet">{t('Оплата')}</SectionTitle>
         <div className="tiles" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
-          {['wallet', 'online', 'cash', 'card'].map((p) => (
+          {PAYMENTS.map((p) => (
             <button key={p} type="button" className={`tile ${payment === p ? 'on' : ''}`} onClick={() => setPayment(p)} aria-pressed={payment === p} title={t(PAYMENT_LABEL[p])}>
-              <span className="ibox"><I n={PAY_ICON[p]} size={20} /></span>
+              <PayMark p={p} />
               <span>{t(PAY_SHORT[p])}</span>
             </button>
           ))}
@@ -450,7 +484,7 @@ function NewOrder({ me, onCreated }: { me: any; onCreated: (o: any) => void }) {
           <div className="tot">{qt ? money(qt.total, cur) : '…'}</div>
         </div>
         <button className="btn lg" onClick={submit} disabled={busy}>
-          {busy ? <span className="spin" /> : <><I n="check" size={20} stroke={2.6} />{payment === 'online' || payment === 'wallet' ? t('Заказать и оплатить') : t('Заказать вынос')}</>}
+          {busy ? <span className="spin" /> : <><I n="check" size={20} stroke={2.6} />{PAID_IN_APP(payment) ? t('Заказать и оплатить') : t('Заказать вынос')}</>}
         </button>
       </div>
     </div>
@@ -482,7 +516,7 @@ function ClientOrderModal({
   return (
     <Modal title={t('Заказ №{n}', { n: o.num })} onClose={onClose}>
       <div className="stack">
-        {o.payment === 'online' && o.paymentStatus === 'pending' && o.status !== 'cancelled' && (
+        {isOnline(o.payment) && o.paymentStatus === 'pending' && o.status !== 'cancelled' && (
           <button className="btn block lg" onClick={() => onPay('order', o.price)}><I n="card" size={20} />{t('Оплатить {sum}', { sum: money(o.price, o.currency) })}</button>
         )}
         {showMap && (
@@ -533,10 +567,10 @@ function ClientOrderModal({
   );
 }
 
-function Subscriptions({ me }: { me: any }) {
+function Subscriptions({ me, preset }: { me: any; preset?: string | null }) {
   const settings: Settings = me.settings;
   const [subs, setSubs] = useState<any[] | null>(null);
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState(!!preset);
   const load = () => api('/api/subscriptions').then((d) => setSubs(d.subscriptions)).catch(() => setSubs([]));
   useEffect(() => {
     load();
@@ -554,7 +588,7 @@ function Subscriptions({ me }: { me: any }) {
   return (
     <>
       <div className="label">{t('Регулярный вынос')}</div>
-      {creating && <NewSubscription me={me} onDone={() => { setCreating(false); load(); toast(t('Подписка оформлена')); }} onCancel={() => setCreating(false)} />}
+      {creating && <NewSubscription me={me} service0={preset || undefined} onDone={() => { setCreating(false); load(); toast(t('Подписка оформлена')); }} onCancel={() => setCreating(false)} />}
       {subs === null ? null : subs.length === 0 && !creating ? (
         <div className="menu">
           <MenuRow
@@ -585,7 +619,7 @@ function Subscriptions({ me }: { me: any }) {
               <div className="meta">
                 <span><I n="clock" size={14} />{s.time}</span>
                 <span><I n="bag" size={14} />{s.bags} {t(SERVICES[s.service]?.unit)}</span>
-                <span><I n={PAY_ICON[s.payment] || 'cash'} size={14} />{t(PAY_SHORT[s.payment] || s.payment)}</span>
+                <span><PayMark p={s.payment} size={14} />{t(PAY_SHORT[s.payment] || s.payment)}</span>
               </div>
               <b className="small">{t('{sum} за вынос', { sum: money(s.perVisit, settings.currency) })}</b>
             </div>
@@ -601,9 +635,9 @@ function Subscriptions({ me }: { me: any }) {
   );
 }
 
-function NewSubscription({ me, onDone, onCancel }: { me: any; onDone: () => void; onCancel: () => void }) {
+function NewSubscription({ me, service0, onDone, onCancel }: { me: any; service0?: string; onDone: () => void; onCancel: () => void }) {
   const settings: Settings = me.settings;
-  const [service, setService] = useState('trash');
+  const [service, setService] = useState(service0 && SERVICES[service0] ? service0 : 'trash');
   const [addr, setAddr] = useState<any>(emptyAddress(settings, me.user.addresses?.[0]));
   const [days, setDays] = useState<number[]>([0, 2, 4]);
   const [time, setTime] = useState('09:00');
@@ -646,9 +680,12 @@ function NewSubscription({ me, onDone, onCancel }: { me: any; onDone: () => void
         </label>
       </div>
       <AddressFields addr={addr} setAddr={setAddr} settings={settings} />
-      <div className="seg">
-        {['wallet', 'online', 'cash'].map((p) => (
-          <button key={p} type="button" className={payment === p ? 'on' : ''} onClick={() => setPayment(p)}>{p === 'wallet' ? t('С баланса') : p === 'online' ? t('Онлайн') : t('Наличными')}</button>
+      <div className="tiles" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
+        {PAYMENTS.map((p) => (
+          <button key={p} type="button" className={`tile ${payment === p ? 'on' : ''}`} onClick={() => setPayment(p)} aria-pressed={payment === p} title={t(PAYMENT_LABEL[p])}>
+            <PayMark p={p} />
+            <span>{t(PAY_SHORT[p])}</span>
+          </button>
         ))}
       </div>
       {qt && (

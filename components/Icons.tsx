@@ -89,3 +89,13 @@ export function IconBox({ n, tone = 'green', size = 40 }: { n: IconName | string
 
 export const SERVICE_ICON: Record<string, IconName> = { trash: 'trash', recycle: 'recycle', bulky: 'sofa' };
 export const PAY_ICON: Record<string, IconName> = { wallet: 'wallet', online: 'card', cash: 'cash', card: 'transfer' };
+/** brand logos for payment providers (files in public/pay, replace with official artwork) */
+export const PAY_LOGO: Record<string, string> = { idram: '/pay/idram.svg', telcell: '/pay/telcell.svg' };
+
+/** Payment method mark: provider logo when there is one, otherwise a line icon in a soft box */
+export function PayMark({ p, size = 40 }: { p: string; size?: number }) {
+  const logo = PAY_LOGO[p];
+  if (logo) return <img src={logo} alt="" width={size} height={size} style={{ flex: 'none', borderRadius: Math.round(size * 0.3), display: 'block' }} />;
+  if (size < 24) return <I n={PAY_ICON[p] || 'card'} size={size} />;
+  return <IconBox n={PAY_ICON[p] || 'card'} size={size} />;
+}
