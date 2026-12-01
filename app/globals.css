@@ -316,3 +316,10 @@ button.mrow:hover, a.mrow:hover { background: #fafcfb; }
 .dd.open .dd-list { grid-template-rows: 1fr; border: 1px solid var(--line); border-top: 0; }
 .dd-list > .in { min-height: 0; overflow: hidden; }
 .dd-list > .in > * + * { border-top: 1px solid var(--line); }
+
+/* right-side drawer (profile) */
+.drawer-wrap { position: fixed; inset: 0; z-index: 1050; }
+.drawer-backdrop { position: absolute; inset: 0; background: rgba(17, 26, 21, .35); transition: opacity .3s ease; }
+.drawer { position: absolute; top: 0; right: 0; bottom: 0; width: 100%; max-width: 480px; background: var(--bg); box-shadow: -12px 0 40px rgba(17, 26, 21, .18); transition: transform .32s cubic-bezier(.2, .8, .2, 1); display: flex; flex-direction: column; touch-action: pan-y; will-change: transform; }
+.drawer-head { display: flex; align-items: center; gap: 10px; padding: calc(12px + var(--safe-top)) 16px 8px; }
+.drawer-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 8px 16px calc(24px + var(--safe-bottom)); }

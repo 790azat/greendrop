@@ -1,11 +1,12 @@
 'use client';
 import dynamic from 'next/dynamic';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Brand } from '@/components/Logo';
 import { OrderHead, OrderSummary, Timeline, orderProgress } from '@/components/OrderDetails';
 import { AddressFields, emptyAddress } from '@/components/AddressFields';
 import { PayModal } from '@/components/Pay';
 import { PushToggle } from '@/components/Push';
+import { Drawer, useEdgeSwipe } from '@/components/Drawer';
 import {
   Disclosure, Icon, MenuRow, Modal, PhotoButton, PhotoList, Progress, SectionTitle, Spinner, api, fmtDate, logout, t, toast, useMe, usePoll,
 } from '@/components/ui';
@@ -17,7 +18,7 @@ import { DAY_OFF, PAID_IN_APP, PAYMENTS, WORK_DAYS, localDay, PAYMENT_LABEL, SER
 const MapView = dynamic(() => import('@/components/MapView'), { ssr: false });
 const ACTIVE = (s: string) => !['done', 'cancelled'].includes(s);
 // old tab names (links, bookmarks) → the merged screens
-const TAB_ALIAS: Record<string, string> = { orders: 'new', home: 'new', new: 'new', subs: 'subs', wallet: 'profile', profile: 'profile' };
+const TAB_ALIAS: Record<string, string> = { orders: 'new', home: 'new', new: 'new', subs: 'subs' };
 const ON_STYLE = { background: 'var(--g50)', color: 'var(--g700)' };
 /** subscription plans offered from the main screen (days: 0 = Monday) */
 const PLANS = [
@@ -39,6 +40,10 @@ export default function ClientPage() {
   const [walletVersion, setWalletVersion] = useState(0);
   const [pay, setPay] = useState<{ order?: any; purpose: 'order' | 'tip' | 'topup'; amount: number } | null>(null);
   const [tour, setTour] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const openProfile = useCallback(() => setProfileOpen(true), []);
+  const closeProfile = useCallback(() => setProfileOpen(false), []);
+  useEdgeSwipe(!profileOpen && !pay && !openId, openProfile);
   const setTab = (k: string, preset: string | null = null) => {
     setSubPreset(preset);
     setTabRaw(k);
@@ -51,6 +56,7 @@ export default function ClientPage() {
   useEffect(() => {
     const q = new URLSearchParams(location.search).get('tab');
     if (q && TAB_ALIAS[q]) setTabRaw(TAB_ALIAS[q]);
+    if (q === 'profile' || q === 'wallet') setProfileOpen(true);
   }, []);
 
   const load = () => api('/api/orders').then((d) => setOrders(d.orders)).catch(() => {});
@@ -77,16 +83,16 @@ export default function ClientPage() {
           >
             <I n="timer" size={22} />
           </button>
-          <button className="chip" onClick={() => setTab('profile')} style={{ fontWeight: 700, whiteSpace: 'nowrap' }} aria-label={t('Баланс')}>
+          <button className="chip" onClick={openProfile} style={{ fontWeight: 700, whiteSpace: 'nowrap' }} aria-label={t('Баланс')}>
             <I n="wallet" size={16} style={{ color: 'var(--g600)' }} />{money(me.user.balance, cur)}
           </button>
           <button
             className="iconbtn"
-            onClick={() => setTab('profile')}
+            onClick={openProfile}
             aria-label={t('Профиль')}
             title={t('Профиль')}
-            aria-current={tab === 'profile' ? 'page' : undefined}
-            style={tab === 'profile' ? ON_STYLE : undefined}
+            aria-expanded={profileOpen}
+            style={profileOpen ? ON_STYLE : undefined}
           >
             <I n="user" size={22} />
           </button>
@@ -124,7 +130,7 @@ export default function ClientPage() {
         />
       )}
 
-      {tab === 'profile' && (
+      <Drawer open={profileOpen} onClose={closeProfile} title={t('Профиль')}>
         <div className="stack">
           <div className="row" style={{ gap: 12 }}>
             <IconBox n="user" size={52} />
@@ -161,12 +167,12 @@ export default function ClientPage() {
                 <dt>{t('Подписка')}</dt><dd>{t('−{p}% на каждый вынос', { p: me.settings.subscriptionDiscountPercent })}</dd>
               </dl>
             </Disclosure>
-            <MenuRow icon="help" tone="gray" title={t('Как пользоваться')} onClick={() => setTour(true)} />
+            <MenuRow icon="help" tone="gray" title={t('Как пользоваться')} onClick={() => { setProfileOpen(false); setTour(true); }} />
             <MenuRow icon="download" tone="gray" title={t('Установить приложение на телефон')} href="/install" />
             <MenuRow icon="logout" danger title={t('Выйти')} onClick={logout} right={<span />} />
           </div>
         </div>
-      )}
+      </Drawer>
 
       {open && (
         <ClientOrderModal
