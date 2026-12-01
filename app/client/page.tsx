@@ -13,7 +13,7 @@ import {
 import { I, IconBox, PAY_ICON, PayMark, SERVICE_ICON } from '@/components/Icons';
 import { Onboarding } from '@/components/Onboarding';
 import { LangSwitch, useLang } from '@/components/i18n';
-import { DAY_OFF, PAID_IN_APP, PAYMENTS, WORK_DAYS, localDay, PAYMENT_LABEL, SERVICES, isOnline, SIZE_LABEL, Settings, WEEKDAYS, money } from '@/lib/domain';
+import { DAY_OFF, MIN_SUB_DAYS, PAID_IN_APP, PAYMENTS, WORK_DAYS, localDay, PAYMENT_LABEL, SERVICES, isOnline, SIZE_LABEL, Settings, WEEKDAYS, money } from '@/lib/domain';
 
 const MapView = dynamic(() => import('@/components/MapView'), { ssr: false });
 const ACTIVE = (s: string) => !['done', 'cancelled'].includes(s);
@@ -24,8 +24,6 @@ const ON_STYLE = { background: 'var(--g50)', color: 'var(--g700)' };
 const PLANS = [
   { key: 'daily', title: 'Каждый день, кроме воскресенья', days: [0, 1, 2, 3, 4, 5] },
   { key: 'x3', title: '3 раза в неделю', days: [0, 2, 4] },
-  { key: 'x2', title: '2 раза в неделю', days: [1, 4] },
-  { key: 'x1', title: '1 раз в неделю', days: [5] },
 ];
 const PAY_SHORT: Record<string, string> = { wallet: 'Баланс', idram: 'Idram', telcell: 'Telcell', online: 'Картой', cash: 'Наличные', card: 'Перевод' };
 
@@ -592,7 +590,6 @@ function Subscriptions({ me }: { me: any }) {
               </div>
               <div className="row between">
                 <div className="meta">
-                  <span><I n="clock" size={14} />{s.time}</span>
                   <span><I n="bag" size={14} />{s.bags} {t(SERVICES[s.service]?.unit)}</span>
                   <span><PayMark p={s.payment} size={14} />{t(PAY_SHORT[s.payment] || s.payment)}</span>
                 </div>
@@ -628,7 +625,8 @@ function NewSubscription({ me, plan, onDone, onCancel }: { me: any; plan?: strin
   const [addr, setAddr] = useState<any>(emptyAddress(settings, me.user.addresses?.[0]));
   const [days, setDays] = useState<number[]>(PLANS.find((x) => x.key === plan)?.days || [0, 2, 4]);
   const workDays = days.filter((d) => WORK_DAYS.includes(d));
-  const [time, setTime] = useState('09:00');
+  // pickup time is not chosen by the client; the server uses its default
+  const time = '09:00';
   const [bags, setBags] = useState(1);
   const [payment, setPayment] = useState('online');
   const [error, setError] = useState('');
@@ -648,23 +646,16 @@ function NewSubscription({ me, plan, onDone, onCancel }: { me: any; plan?: strin
       <SectionTitle icon="repeat">{t(PLANS.find((x) => x.key === plan)?.title || 'Новая подписка')}</SectionTitle>
       <div className="small muted">{t('Выносим мусор по расписанию, вам ничего не нужно заказывать. Скидка {p}% на каждый вынос. Заказ создаётся автоматически утром в выбранные дни.', { p: settings.subscriptionDiscountPercent })}</div>
       <div>
-        <div className="small muted" style={{ marginBottom: 6 }}>{t('Дни недели')} · {t('по воскресеньям не выносим')}</div>
+        <div className="small" style={{ marginBottom: 6, color: workDays.length < MIN_SUB_DAYS ? 'var(--danger)' : 'var(--muted)' }}>{t('Дни недели')} · {t('минимум {n} дня, по воскресеньям не выносим', { n: MIN_SUB_DAYS })}</div>
         <div className="chips">
           {WORK_DAYS.map((i) => WEEKDAYS[i]).map((d, i) => (
             <button key={d} type="button" className={`chip ${days.includes(i) ? 'on' : ''}`} onClick={() => setDays(days.includes(i) ? days.filter((x) => x !== i) : [...days, i])}>{t(d)}</button>
           ))}
         </div>
       </div>
-      <div className="grid2">
-        <label className="f"><span>{t('Время')}</span><input className="input" type="time" value={time} onChange={(e) => setTime(e.target.value)} /></label>
-        <label className="f">
-          <span>{service === 'bulky' ? t('Предметов') : t('Мешков')}</span>
-          <div className="stepper" style={{ width: '100%' }}>
-            <button type="button" onClick={() => setBags(Math.max(1, bags - 1))}>−</button>
-            <b style={{ flex: 1 }}>{bags}</b>
-            <button type="button" onClick={() => setBags(Math.min(settings.maxBags, bags + 1))}>+</button>
-          </div>
-        </label>
+      <div className="row between">
+        <span style={{ fontWeight: 600 }}>{t('Количество мешков')}</span>
+        <Stepper value={bags} set={setBags} max={settings.maxBags} />
       </div>
       <AddressFields addr={addr} setAddr={setAddr} settings={settings} />
       <div className="tiles" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
@@ -684,7 +675,7 @@ function NewSubscription({ me, plan, onDone, onCancel }: { me: any; plan?: strin
       {qt && <div className="small muted">≈ {t('{sum} в месяц', { sum: money(qt.total * workDays.length * 4.3, settings.currency) })}</div>}
       {error && <div className="error">{error}</div>}
       <div className="row">
-        <button className="btn grow" onClick={save}>{t('Оформить подписку')}</button>
+        <button className="btn grow" onClick={save} disabled={workDays.length < MIN_SUB_DAYS}>{t('Оформить подписку')}</button>
         <button className="btn plain" onClick={onCancel}>{t('Отмена')}</button>
       </div>
     </div>
