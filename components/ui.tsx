@@ -243,6 +243,7 @@ export const Icon = {
   list: <I n="list" size={24} />,
   user: <I n="user" size={24} />,
   home: <I n="home" size={24} />,
+  timer: <I n="timer" size={24} />,
   inbox: <I n="inbox" size={24} />,
   truck: <I n="truck" size={24} />,
   wallet: <I n="wallet" size={24} />,

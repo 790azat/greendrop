@@ -7,7 +7,7 @@ import { AddressFields, emptyAddress } from '@/components/AddressFields';
 import { PayModal } from '@/components/Pay';
 import { PushToggle } from '@/components/Push';
 import {
-  Disclosure, Icon, MenuRow, Modal, PhotoButton, PhotoList, Progress, SectionTitle, Spinner, TabBar, api, fmtDate, logout, t, toast, useMe, usePoll,
+  Disclosure, Icon, MenuRow, Modal, PhotoButton, PhotoList, Progress, SectionTitle, Spinner, api, fmtDate, logout, t, toast, useMe, usePoll,
 } from '@/components/ui';
 import { I, IconBox, PAY_ICON, SERVICE_ICON } from '@/components/Icons';
 import { Onboarding } from '@/components/Onboarding';
@@ -17,13 +17,15 @@ import { PAYMENT_LABEL, SERVICES, SIZE_LABEL, Settings, WEEKDAYS, money } from '
 const MapView = dynamic(() => import('@/components/MapView'), { ssr: false });
 const ACTIVE = (s: string) => !['done', 'cancelled'].includes(s);
 // old tab names (links, bookmarks) → the merged screens
-const TAB_ALIAS: Record<string, string> = { orders: 'home', subs: 'home', wallet: 'profile', new: 'new', home: 'home', profile: 'profile' };
+const TAB_ALIAS: Record<string, string> = { orders: 'new', home: 'new', new: 'new', subs: 'subs', wallet: 'profile', profile: 'profile' };
+const ON_STYLE = { background: 'var(--g50)', color: 'var(--g700)' };
 const PAY_SHORT: Record<string, string> = { wallet: 'Баланс', online: 'Онлайн', cash: 'Наличные', card: 'Перевод' };
 
 export default function ClientPage() {
   useLang();
   const { me, reload: reloadMe } = useMe();
-  const [tab, setTabRaw] = useState('home');
+  const [tab, setTabRaw] = useState('new');
+  const [orderKey, setOrderKey] = useState(0);
   const [orders, setOrders] = useState<any[] | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [walletVersion, setWalletVersion] = useState(0);
@@ -51,33 +53,60 @@ export default function ClientPage() {
   const cur = me.settings.currency;
 
   return (
-    <div className="shell">
+    <div className="shell notabs">
       <Onboarding kind="client" force={tour} onClose={() => setTour(false)} />
       <div className="topbar">
         <Brand />
-        <button className="chip" onClick={() => setTab('profile')} style={{ fontWeight: 700 }} aria-label={t('Баланс')}>
-          <I n="wallet" size={16} style={{ color: 'var(--g600)' }} />{money(me.user.balance, cur)}
-        </button>
+        <div className="row" style={{ gap: 8 }}>
+          <button
+            className="iconbtn"
+            onClick={() => setTab('subs')}
+            aria-label={t('Подписка')}
+            title={t('Подписка')}
+            aria-current={tab === 'subs' ? 'page' : undefined}
+            style={tab === 'subs' ? ON_STYLE : undefined}
+          >
+            <I n="timer" size={22} />
+          </button>
+          <button className="chip" onClick={() => setTab('profile')} style={{ fontWeight: 700, whiteSpace: 'nowrap' }} aria-label={t('Баланс')}>
+            <I n="wallet" size={16} style={{ color: 'var(--g600)' }} />{money(me.user.balance, cur)}
+          </button>
+          <button
+            className="iconbtn"
+            onClick={() => setTab('profile')}
+            aria-label={t('Профиль')}
+            title={t('Профиль')}
+            aria-current={tab === 'profile' ? 'page' : undefined}
+            style={tab === 'profile' ? ON_STYLE : undefined}
+          >
+            <I n="user" size={22} />
+          </button>
+        </div>
       </div>
       {me.user.demo && <div className="banner row"><I n="info" size={18} />{t('Вы в демо-аккаунте клиента. Попробуйте оформить заказ и откройте демо исполнителя в другой вкладке.')}</div>}
 
-      {tab === 'home' && (
-        <Home
-          me={me}
-          orders={orders}
-          onNew={() => setTab('new')}
-          onOpen={setOpenId}
-          onPay={(o) => setPay({ order: o, purpose: 'order', amount: o.price })}
-        />
+      {tab !== 'new' && (
+        <button className="btn plain" style={{ marginBottom: 8, paddingLeft: 0 }} onClick={() => setTab('new')}>
+          <I n="back" size={18} />{t('Назад')}
+        </button>
       )}
+      {tab === 'subs' && <SubsScreen me={me} />}
 
+      {tab === 'new' && active.length > 0 && (
+        <div className="stack" style={{ marginBottom: 24 }}>
+          <div className="label">{t('Активные заказы')}</div>
+          {active.map((o) => <OrderCard key={o.id} o={o} onOpen={setOpenId} onPay={(o) => setPay({ order: o, purpose: 'order', amount: o.price })} />)}
+        </div>
+      )}
       {tab === 'new' && (
         <NewOrder
+          key={orderKey}
           me={me}
           onCreated={(o) => {
             load();
             reloadMe();
-            setTab('home');
+            setOrderKey((k) => k + 1);
+            setTab('new');
             if (o.payment === 'online' && o.price > 0) setPay({ order: o, purpose: 'order', amount: o.price });
             else toast(t('Заказ создан! Ищем исполнителя'));
           }}
@@ -94,6 +123,7 @@ export default function ClientPage() {
             </div>
           </div>
           <Wallet key={walletVersion} me={me} onTopup={(amount) => setPay({ purpose: 'topup', amount })} />
+          <History orders={orders} onOpen={setOpenId} />
 
           <div className="label">{t('Настройки')}</div>
           <div className="menu">
@@ -155,16 +185,6 @@ export default function ClientPage() {
           }}
         />
       )}
-
-      <TabBar
-        value={tab}
-        onChange={setTab}
-        tabs={[
-          { key: 'home', label: t('Главная'), icon: Icon.home, dot: active.length },
-          { key: 'new', label: t('Заказать'), icon: Icon.plus, primary: true },
-          { key: 'profile', label: t('Профиль'), icon: Icon.user },
-        ]}
-      />
     </div>
   );
 }
@@ -190,55 +210,39 @@ function OrderCard({ o, onOpen, onPay }: { o: any; onOpen: (id: string) => void;
   );
 }
 
-function Home({ me, orders, onNew, onOpen, onPay }: { me: any; orders: any[] | null; onNew: () => void; onOpen: (id: string) => void; onPay: (o: any) => void }) {
-  const [all, setAll] = useState(false);
-  const active = (orders || []).filter((o) => ACTIVE(o.status));
-  const past = (orders || []).filter((o) => !ACTIVE(o.status));
-  const first = me.user.name?.split(' ')[0];
+function SubsScreen({ me }: { me: any }) {
   return (
     <div className="stack">
       <div>
-        <h1 style={{ margin: 0 }}>{t('Привет, {name}!', { name: first })}</h1>
-        <div className="muted">{active.length ? t('Следим за вашим заказом') : t('Что вынесем сегодня?')}</div>
+        <h1 style={{ margin: 0 }}>{t('Подписка')}</h1>
+        <div className="muted">{t('Выбираете дни, заказ создаётся сам. Скидка {p}%', { p: me.settings.subscriptionDiscountPercent })}</div>
       </div>
-      <button className="cta" onClick={onNew}>
-        <span className="ibox"><I n="trash" size={26} /></span>
-        <span className="grow"><b>{t('Вынести мусор')}</b><span className="s">{t('Заказ за минуту · от {sum}', { sum: money(me.settings.basePrice, me.settings.currency) })}</span></span>
-        <I n="chevron" size={22} />
-      </button>
-
-      {orders === null ? (
-        <Spinner />
-      ) : (
-        <>
-          {active.length > 0 && (
-            <>
-              <div className="label">{t('Активные заказы')}</div>
-              {active.map((o) => <OrderCard key={o.id} o={o} onOpen={onOpen} onPay={onPay} />)}
-            </>
-          )}
-          <Subscriptions me={me} />
-          {past.length > 0 && (
-            <>
-              <div className="label">{t('История')}</div>
-              <div className="menu">
-                {(all ? past : past.slice(0, 4)).map((o) => (
-                  <MenuRow
-                    key={o.id}
-                    icon={SERVICE_ICON[o.service || 'trash']}
-                    tone={o.status === 'cancelled' ? 'gray' : 'green'}
-                    title={`${o.address?.street || ''}, ${o.address?.house || ''}`}
-                    hint={`${fmtDate(o.completedAt || o.createdAt)} · ${o.status === 'cancelled' ? t('Отменён') : money(o.price, o.currency)}`}
-                    onClick={() => onOpen(o.id)}
-                  />
-                ))}
-              </div>
-              {past.length > 4 && !all && <button className="btn plain block" onClick={() => setAll(true)}>{t('Показать все ({n})', { n: past.length })}</button>}
-            </>
-          )}
-        </>
-      )}
+      <Subscriptions me={me} />
     </div>
+  );
+}
+
+function History({ orders, onOpen }: { orders: any[] | null; onOpen: (id: string) => void }) {
+  const [all, setAll] = useState(false);
+  const past = (orders || []).filter((o) => !ACTIVE(o.status));
+  if (!past.length) return null;
+  return (
+    <>
+      <div className="label">{t('История заказов')}</div>
+      <div className="menu">
+        {(all ? past : past.slice(0, 4)).map((o) => (
+          <MenuRow
+            key={o.id}
+            icon={SERVICE_ICON[o.service || 'trash']}
+            tone={o.status === 'cancelled' ? 'gray' : 'green'}
+            title={`${o.address?.street || ''}, ${o.address?.house || ''}`}
+            hint={`${fmtDate(o.completedAt || o.createdAt)} · ${o.status === 'cancelled' ? t('Отменён') : money(o.price, o.currency)}`}
+            onClick={() => onOpen(o.id)}
+          />
+        ))}
+      </div>
+      {past.length > 4 && !all && <button className="btn plain block" onClick={() => setAll(true)}>{t('Показать все ({n})', { n: past.length })}</button>}
+    </>
   );
 }
 
@@ -255,14 +259,13 @@ function useQuote(body: any) {
 
 function ServicePicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
-    <div className="tiles">
-      {Object.entries(SERVICES).map(([k, v]) => (
-        <button key={k} type="button" className={`tile ${value === k ? 'on' : ''}`} onClick={() => onChange(k)} aria-pressed={value === k}>
-          <span className="ibox"><I n={SERVICE_ICON[k]} size={20} /></span>
-          <span>{t(v.title)}</span>
-        </button>
-      ))}
-    </div>
+    <label className="pick">
+      <span className="ibox"><I n={SERVICE_ICON[value]} size={20} /></span>
+      <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={t('Что выносим')}>
+        {Object.entries(SERVICES).map(([k, v]) => <option key={k} value={k}>{t(v.title)}</option>)}
+      </select>
+      <I n="down" size={18} className="pick-arrow" />
+    </label>
   );
 }
 

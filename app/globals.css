@@ -54,6 +54,7 @@ h3 { font-size: 17px; }
 /* App shell */
 .shell { max-width: 640px; margin: 0 auto; padding: calc(12px + var(--safe-top)) 16px calc(96px + var(--safe-bottom)); }
 .shell.wide { max-width: 1200px; }
+.shell.notabs { padding-bottom: calc(24px + var(--safe-bottom)); }
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 20px; letter-spacing: -0.3px; color: var(--text); text-decoration: none; }
 .brand b { color: var(--g600); }
@@ -304,3 +305,10 @@ button.mrow:hover, a.mrow:hover { background: #fafcfb; }
 .switch.on { background: var(--g600); }
 .switch.on::after { transform: translateX(18px); }
 .empty .big { display: flex; justify-content: center; margin-bottom: 10px; }
+
+/* dropdown with leading icon (tariff / service picker) */
+.pick { position: relative; display: flex; align-items: center; }
+.pick .ibox { position: absolute; left: 8px; width: 36px; height: 36px; pointer-events: none; }
+.pick select { appearance: none; -webkit-appearance: none; width: 100%; min-height: 52px; padding: 0 40px 0 54px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); font-size: 16px; font-weight: 650; cursor: pointer; }
+.pick select:focus { outline: none; border-color: var(--g500); box-shadow: 0 0 0 3px rgba(34, 197, 94, .18); }
+.pick .pick-arrow { position: absolute; right: 14px; color: var(--muted); pointer-events: none; }
