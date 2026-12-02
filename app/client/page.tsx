@@ -13,7 +13,7 @@ import {
 import { I, IconBox, PAY_ICON, PayMark, SERVICE_ICON } from '@/components/Icons';
 import { Onboarding } from '@/components/Onboarding';
 import { LangSwitch, useLang } from '@/components/i18n';
-import { DAY_OFF, MIN_SUB_DAYS, PAID_IN_APP, PAYMENTS, WORK_DAYS, localDay, PAYMENT_LABEL, SERVICES, isOnline, SIZE_LABEL, Settings, WEEKDAYS, money } from '@/lib/domain';
+import { DAY_OFF, MIN_SUB_DAYS, PAID_IN_APP, PAYMENTS, WORK_DAYS, localDay, PAYMENT_LABEL, SERVICES, isOnline, Settings, WEEKDAYS, money } from '@/lib/domain';
 
 const MapView = dynamic(() => import('@/components/MapView'), { ssr: false });
 const ACTIVE = (s: string) => !['done', 'cancelled'].includes(s);
@@ -378,8 +378,8 @@ function NewOrder({ me, onCreated }: { me: any; onCreated: (o: any) => void }) {
   // only household trash is offered now (recycling and bulky items were removed)
   const service: string = 'trash';
   const addr = emptyAddress(settings, addresses[0]);
-  const [bags, setBags] = useState(1);
-  const [size, setSize] = useState('medium');
+  const bags = 1;
+  const size = 'medium';
   const bulky = false;
   const sundayNow = localDay().weekday === DAY_OFF;
   const [whenMode, setWhenMode] = useState<'asap' | 'time'>(sundayNow ? 'time' : 'asap');
@@ -393,7 +393,6 @@ function NewOrder({ me, onCreated }: { me: any; onCreated: (o: any) => void }) {
   const [photos, setPhotos] = useState<string[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const unit = SERVICES[service].unit;
 
   const qt = useQuote({ service, bags, size, bulky: service === 'trash' && bulky, express: whenMode === 'asap' && express, zoneId: addr.zoneId, promo: promo || undefined, useBonus });
 
@@ -426,25 +425,7 @@ function NewOrder({ me, onCreated }: { me: any; onCreated: (o: any) => void }) {
     <div className="stack">
       {me.user.referralFirstOrder && <div className="note row"><I n="gift" size={18} />{t('Скидка {sum} на первый заказ по приглашению', { sum: money(settings.referralNewClientDiscount, cur) })}</div>}
 
-      <div className="card stack">
-        <SectionTitle icon="trash">{t('Что выносим')}</SectionTitle>
-        <div className="small muted">{t(SERVICES[service].hint)}</div>
-        <div className="row between">
-          <span style={{ fontWeight: 600 }}>{service === 'bulky' ? t('Количество предметов') : t('Количество мешков')}</span>
-          <Stepper value={bags} set={setBags} max={settings.maxBags} />
-        </div>
-        {service === 'trash' ? (
-          <>
-            <div className="chips">
-              {Object.entries(SIZE_LABEL).map(([k, v]) => (
-                <button key={k} type="button" className={`chip ${size === k ? 'on' : ''}`} onClick={() => setSize(k)}>{t(v)}</button>
-              ))}
-            </div>
-          </>
-        ) : (
-          <div className="small muted">{t('Цена: {sum} за {unit}', { sum: money(service === 'bulky' ? settings.bulkyItemPrice : settings.recyclePrice, cur), unit: t(unit) })}</div>
-        )}
-      </div>
+      <div className="note row"><I n="info" size={18} />{t('Забираем пакеты с мусором объёмом до 120 л')}</div>
 
       <div className="card stack">
         <SectionTitle icon="camera">{t('Фото у двери')}</SectionTitle>
