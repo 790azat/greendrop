@@ -199,6 +199,16 @@ export const DAY_OFF = 6;
 export const WORK_DAYS = [0, 1, 2, 3, 4, 5];
 /** a subscription needs at least this many pickup days a week */
 export const MIN_SUB_DAYS = 3;
+/**
+ * Subscription plans are fixed presets: the client never picks days.
+ * daily = every work day; x3 = three days a week that the company assigns (admin can change them).
+ */
+export const SUB_PLANS: Record<string, { title: string; hint: string; days: number[]; perWeek: number; companyPicks?: boolean }> = {
+  daily: { title: 'Каждый день, кроме воскресенья', hint: 'Пн–Сб', days: WORK_DAYS, perWeek: 6 },
+  x3: { title: '3 раза в неделю', hint: 'Дни выбираем мы', days: [0, 2, 4], perWeek: 3, companyPicks: true },
+};
+/** plan of a subscription; old subscriptions without a plan are guessed from their days */
+export const subPlan = (s: { plan?: string; days?: number[] }) => (s.plan && SUB_PLANS[s.plan] ? s.plan : (s.days?.length || 0) >= 6 ? 'daily' : 'x3');
 export const PAYMENT_LABEL: Record<string, string> = {
   cash: 'Наличными исполнителю',
   online: 'Банковская карта (ArCa / Visa / Mastercard)',

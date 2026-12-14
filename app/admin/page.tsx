@@ -6,7 +6,7 @@ import { OrderSummary, Timeline } from '@/components/OrderDetails';
 import { Badge, Modal, Spinner, api, addrLine, fmtDate, logout, t, toast, useMe, usePoll } from '@/components/ui';
 import { LangSwitch, locale, useLang } from '@/components/i18n';
 import { I } from '@/components/Icons';
-import { PAID_IN_APP, PAYMENT_LABEL, SERVICES, WEEKDAYS, money } from '@/lib/domain';
+import { PAID_IN_APP, PAYMENT_LABEL, SERVICES, SUB_PLANS, WEEKDAYS, WORK_DAYS, money, subPlan } from '@/lib/domain';
 
 const MapView = dynamic(() => import('@/components/MapView'), { ssr: false });
 
@@ -519,6 +519,36 @@ function LiveMap({ orders, workers, onOpen }: any) {
   );
 }
 
+/** plan + days; for "3x a week" the company picks the days, so admin can change them here */
+function SubDays({ s, onSaved }: { s: any; onSaved: () => void }) {
+  const plan = SUB_PLANS[subPlan(s)];
+  const [days, setDays] = useState<number[]>(s.days);
+  const [error, setError] = useState('');
+  const dirty = [...days].sort().join() !== [...s.days].sort().join();
+  async function save() {
+    setError('');
+    try {
+      await api('/api/subscriptions', { body: { id: s.id, action: 'days', days } });
+      onSaved();
+    } catch (e: any) {
+      setError(e.message);
+    }
+  }
+  if (!plan.companyPicks) return <><b className="small">{t(plan.title)}</b><div className="small muted">{s.days.map((d: number) => t(WEEKDAYS[d])).join(', ')}</div></>;
+  return (
+    <>
+      <b className="small">{t(plan.title)}</b>
+      <div className="chips" style={{ flexWrap: 'nowrap' }}>
+        {WORK_DAYS.map((i) => (
+          <button key={i} type="button" className={`chip ${days.includes(i) ? 'on' : ''}`} style={{ padding: '2px 8px' }} onClick={() => setDays(days.includes(i) ? days.filter((x) => x !== i) : [...days, i])}>{t(WEEKDAYS[i])}</button>
+        ))}
+      </div>
+      {dirty && <button className="btn sm" disabled={days.length !== plan.perWeek} onClick={save}>{days.length === plan.perWeek ? t('Сохранить') : t('Нужно ровно {n} дня', { n: plan.perWeek })}</button>}
+      {error && <div className="error small">{error}</div>}
+    </>
+  );
+}
+
 function AdminSubs({ cur }: { cur: string }) {
   const [subs, setSubs] = useState<any[] | null>(null);
   const load = () => api('/api/subscriptions').then((d) => setSubs(d.subscriptions));
@@ -543,7 +573,7 @@ function AdminSubs({ cur }: { cur: string }) {
               <tr key={s.id}>
                 <td><b>{s.clientName}</b><div className="small muted">{s.clientPhone}</div></td>
                 <td>{SERVICES[s.service]?.icon} {s.bags}</td>
-                <td>{s.days.map((d: number) => t(WEEKDAYS[d])).join(', ')}</td>
+                <td><SubDays s={s} onSaved={load} /></td>
                 <td>{s.time}</td>
                 <td>{addrLine(s.address)}</td>
                 <td>{money(s.perVisit, cur)}</td>
