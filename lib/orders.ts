@@ -89,9 +89,9 @@ export async function createOrder(
 
   const service = OFFERED_SERVICES.includes(b.service) ? b.service : 'trash';
   const bags = Math.max(1, Math.min(Number(b.bags) || 1, settings.maxBags));
-  const size = ['small', 'medium', 'large'].includes(b.size) ? b.size : 'medium';
+  const size = ['small', 'medium'].includes(b.size) ? b.size : 'medium';
   const bulky = false; // the bulky-item add-on is no longer offered
-  const express = (b.when === 'asap' || !b.when) && !!b.express;
+  const express = false; // the urgent 30-min option was removed with the pickup-time picker
   const when = b.when === 'asap' || !b.when ? 'asap' : str(b.when, 40);
   const at = when === 'asap' ? new Date() : new Date(when);
   if (!opts.subscriptionId && !isNaN(+at) && localDay(at).weekday === DAY_OFF) throw new Error('По воскресеньям мы не выносим мусор. Выберите другой день');
