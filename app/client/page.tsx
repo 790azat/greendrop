@@ -182,8 +182,6 @@ export default function ClientPage() {
               <dl className="kv">
                 <dt>{t('1 мешок')}</dt><dd>{money(me.settings.basePrice, cur)}</dd>
                 <dt>{t('Каждый следующий')}</dt><dd>+{money(me.settings.extraBagPrice, cur)}</dd>
-                <dt>{t('Большой мешок')}</dt><dd>+{money(me.settings.largeBagExtra, cur)} / {t('шт')}</dd>
-                <dt>{t('Срочно')}</dt><dd>+{money(me.settings.expressPrice, cur)}</dd>
                 <dt>{t('Подписка')}</dt><dd>{t('−{p}% на каждый вынос', { p: me.settings.subscriptionDiscountPercent })}</dd>
               </dl>
             </Disclosure>
@@ -377,9 +375,8 @@ function NewOrder({ me, onCreated }: { me: any; onCreated: (o: any) => void }) {
   const size = 'medium';
   const bulky = false;
   const sundayNow = localDay().weekday === DAY_OFF;
-  const [whenMode, setWhenMode] = useState<'asap' | 'time'>(sundayNow ? 'time' : 'asap');
-  const [whenTime, setWhenTime] = useState('');
-  const [express, setExpress] = useState(false);
+  // the client does not pick a time: every order is taken as soon as possible
+  const express = false;
   const balance = me.user.balance || 0;
   const [payment, setPayment] = useState(balance > 0 ? 'wallet' : 'online');
   const [comment, setComment] = useState('');
@@ -389,9 +386,8 @@ function NewOrder({ me, onCreated }: { me: any; onCreated: (o: any) => void }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const qt = useQuote({ service, bags, size, bulky: service === 'trash' && bulky, express: whenMode === 'asap' && express, zoneId: addr.zoneId, promo: promo || undefined, useBonus });
+  const qt = useQuote({ service, bags, size, bulky: service === 'trash' && bulky, express, zoneId: addr.zoneId, promo: promo || undefined, useBonus });
 
-  const pickedSunday = whenMode === 'time' && !!whenTime && localDay(new Date(whenTime)).weekday === DAY_OFF;
   async function submit() {
     setError('');
     setBusy(true);
@@ -399,7 +395,7 @@ function NewOrder({ me, onCreated }: { me: any; onCreated: (o: any) => void }) {
       const body = {
         service, address: addr, bags, size, bulky, express, payment, comment, photos, useBonus,
         promo: promo || undefined,
-        when: whenMode === 'asap' ? 'asap' : whenTime ? new Date(whenTime).toISOString() : 'asap',
+        when: 'asap',
       };
       const r = await api('/api/orders', { body });
       setPhotos([]);
@@ -420,7 +416,7 @@ function NewOrder({ me, onCreated }: { me: any; onCreated: (o: any) => void }) {
     <div className="stack">
       {me.user.referralFirstOrder && <div className="note row"><I n="gift" size={18} />{t('Скидка {sum} на первый заказ по приглашению', { sum: money(settings.referralNewClientDiscount, cur) })}</div>}
 
-      <div className="note row"><I n="info" size={18} />{t('Забираем пакеты с мусором объёмом до 120 л')}</div>
+      <div className="note row"><I n="info" size={18} />{t('Забираем пакеты с мусором объёмом до 60 л')}</div>
 
       <div className="card stack">
         <SectionTitle icon="camera">{t('Фото у двери')}</SectionTitle>
@@ -438,27 +434,7 @@ function NewOrder({ me, onCreated }: { me: any; onCreated: (o: any) => void }) {
 
       <HomeAddress addr={addr} />
 
-      <div className="card stack">
-        <SectionTitle icon="clock">{t('Когда забрать')}</SectionTitle>
-        <div className="seg">
-          <button type="button" className={whenMode === 'asap' ? 'on' : ''} disabled={sundayNow} onClick={() => setWhenMode('asap')}>{t('Как можно скорее')}</button>
-          <button type="button" className={whenMode === 'time' ? 'on' : ''} onClick={() => setWhenMode('time')}>{t('Ко времени')}</button>
-        </div>
-        {whenMode === 'time' ? (
-          <>
-            <input className="input" type="datetime-local" value={whenTime} onChange={(e) => setWhenTime(e.target.value)} />
-            <div className="small" style={{ color: pickedSunday ? 'var(--danger)' : 'var(--muted)' }}>
-              {sundayNow && !whenTime ? t('Сегодня воскресенье, мы не работаем. Выберите время с понедельника') : t('по воскресеньям не выносим')}
-            </div>
-          </>
-        ) : (
-          <label className="check">
-            <I n="zap" size={20} style={{ color: 'var(--amber)' }} />
-            <span className="grow">{t('Срочно, в течение 30 минут')}<div className="small muted">+{money(settings.expressPrice, cur)}</div></span>
-            <input type="checkbox" checked={express} onChange={(e) => setExpress(e.target.checked)} />
-          </label>
-        )}
-      </div>
+      {sundayNow && <div className="note row"><I n="info" size={18} />{t('По воскресеньям мы не выносим мусор. Выберите другой день')}</div>}
 
       <div className="card stack">
         <SectionTitle icon="wallet">{t('Оплата')}</SectionTitle>
@@ -501,7 +477,7 @@ function NewOrder({ me, onCreated }: { me: any; onCreated: (o: any) => void }) {
           <div className="small muted">{t('Итого')}</div>
           <div className="tot">{qt ? money(qt.total, cur) : '…'}</div>
         </div>
-        <button className="btn lg" onClick={submit} disabled={busy || pickedSunday || (sundayNow && whenMode === 'time' && !whenTime)}>
+        <button className="btn lg" onClick={submit} disabled={busy || sundayNow}>
           {busy ? <span className="spin" /> : <><I n="check" size={20} stroke={2.6} />{PAID_IN_APP(payment) ? t('Заказать и оплатить') : t('Заказать вынос')}</>}
         </button>
       </div>

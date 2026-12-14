@@ -48,7 +48,7 @@ export const POST = handler(async (req: Request) => {
   const time = /^\d{2}:\d{2}$/.test(b.time) ? b.time : '09:00';
   const service = OFFERED_SERVICES.includes(b.service) ? b.service : 'trash';
   const bags = Math.max(1, Math.min(Number(b.bags) || 1, settings.maxBags));
-  const size = ['small', 'medium', 'large'].includes(b.size) ? b.size : 'medium';
+  const size = ['small', 'medium'].includes(b.size) ? b.size : 'medium';
   const payment = PAYMENTS.includes(b.payment) ? b.payment : 'online';
   const perVisit = quote(settings, { service, bags, size, zoneId: address.zoneId }, { subscription: true }).total;
   const id = newId('s_');
