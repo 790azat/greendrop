@@ -233,3 +233,6 @@ export function localDay(d = new Date(), tz = 'Asia/Yerevan') {
   const wd = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(get('weekday') || 'Mon');
   return { date: `${get('year')}-${get('month')}-${get('day')}`, weekday: wd };
 }
+
+/** How many addresses a client can keep (keep in sync with the 'не больше 6 адресов' message) */
+export const MAX_ADDRESSES = 6;
