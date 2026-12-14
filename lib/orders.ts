@@ -1,6 +1,6 @@
 import { q, q1 } from './db';
 import { newId } from './auth';
-import { DAY_OFF, DEFAULT_SETTINGS, OFFERED_SERVICES, PAYMENTS, Settings, localDay, quote, SERVICES } from './domain';
+import { DAY_OFF, DEFAULT_SETTINGS, MAX_ADDRESSES, OFFERED_SERVICES, PAYMENTS, Settings, localDay, quote, SERVICES } from './domain';
 import { pushToRole } from './push';
 import { charge } from './wallet';
 import { tr } from './i18n';
@@ -48,10 +48,26 @@ export function pushHistory(o: any, text: string, by: string) {
 
 const str = (v: any, max = 120) => String(v ?? '').trim().slice(0, max);
 
+/** How many addresses a client can keep */
+const ADDR_ID = /^a_[a-z0-9]{4,20}$/;
+export const newAddressId = () => 'a_' + Math.random().toString(36).slice(2, 10);
+
+/** Gives every saved address a stable id (old accounts stored them without one) */
+export function withAddressIds(list: any[] = []) {
+  let changed = false;
+  const out = list.map((a) => {
+    if (a && ADDR_ID.test(String(a.id || ''))) return a;
+    changed = true;
+    return { ...a, id: newAddressId() };
+  });
+  return { list: out, changed };
+}
+
 export function cleanAddress(a: any, s: Settings) {
   const lat = Number(a?.lat);
   const lng = Number(a?.lng);
   return {
+    ...(ADDR_ID.test(String(a?.id || '')) ? { id: String(a.id) } : {}),
     city: str(a?.city, 60) || s.serviceArea,
     street: str(a?.street),
     house: str(a?.house, 20),
@@ -160,10 +176,13 @@ export async function createOrder(
     settings.promos = settings.promos.map((p) => (p.code === promo.code ? { ...p, used: p.used + 1 } : p));
     await saveSettings(settings);
   }
-  const addrs = (user.data?.addresses || []).filter(
-    (a: any) => !(a.street === address.street && a.house === address.house && a.apt === address.apt)
-  );
-  const nextData = { ...(user.data || {}), addresses: [address, ...addrs].slice(0, 5), bonus: Math.max(0, bonus - usedBonus) };
+  // saved addresses keep their order; the one just used becomes the default next time
+  const saved: any[] = withAddressIds(user.data?.addresses || []).list;
+  const same = (a: any) => (address.id && a.id === address.id) || (a.street === address.street && a.house === address.house && a.apt === address.apt);
+  const idx = saved.findIndex(same);
+  const used = { ...address, id: idx >= 0 ? saved[idx].id : address.id || newAddressId() };
+  const addresses = idx >= 0 ? saved.map((a, i) => (i === idx ? used : a)) : [...saved, used].slice(-MAX_ADDRESSES);
+  const nextData = { ...(user.data || {}), addresses, lastAddressId: used.id, bonus: Math.max(0, bonus - usedBonus) };
   if (b.useBonus === false) nextData.bonus = Number(user.data?.bonus || 0);
   await q(`UPDATE users SET data=$2 WHERE id=$1`, [clientId, JSON.stringify(nextData)]);
 

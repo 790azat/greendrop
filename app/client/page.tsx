@@ -1,6 +1,6 @@
 'use client';
 import dynamic from 'next/dynamic';
-import { useCallback, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { Brand } from '@/components/Logo';
 import { OrderHead, OrderSummary, Timeline, orderProgress } from '@/components/OrderDetails';
 import { AddressFields, emptyAddress } from '@/components/AddressFields';
@@ -13,7 +13,7 @@ import {
 import { I, IconBox, PAY_ICON, PayMark, SERVICE_ICON } from '@/components/Icons';
 import { Onboarding } from '@/components/Onboarding';
 import { LangSwitch, useLang } from '@/components/i18n';
-import { DAY_OFF, SUB_PLANS, subPlan, PAID_IN_APP, PAYMENTS, localDay, PAYMENT_LABEL, SERVICES, isOnline, Settings, WEEKDAYS, money } from '@/lib/domain';
+import { DAY_OFF, MAX_ADDRESSES, SUB_PLANS, subPlan, PAID_IN_APP, PAYMENTS, localDay, PAYMENT_LABEL, SERVICES, isOnline, Settings, WEEKDAYS, money } from '@/lib/domain';
 
 const MapView = dynamic(() => import('@/components/MapView'), { ssr: false });
 const ACTIVE = (s: string) => !['done', 'cancelled'].includes(s);
@@ -66,7 +66,7 @@ export default function ClientPage() {
             <h1 style={{ margin: 0 }}>{t('Куда приезжать?')}</h1>
             <div className="muted">{t('Укажите адрес один раз — дальше он подставится во все заказы и подписки. Изменить можно в профиле.')}</div>
           </div>
-          <div className="card stack"><AddressForm me={me} onSaved={reloadMe} /></div>
+          <div className="card stack"><AddressForm me={me} onSaved={() => reloadMe()} /></div>
         </div>
       </div>
     );
@@ -76,6 +76,7 @@ export default function ClientPage() {
   const cur = me.settings.currency;
 
   return (
+    <ReloadMe.Provider value={reloadMe}>
     <div className="shell notabs">
       <Onboarding kind="client" force={tour} onClose={() => setTour(false)} />
       <div className="topbar">
@@ -170,8 +171,12 @@ export default function ClientPage() {
           <div className="menu">
             <MenuRow icon="globe" title={t('Язык')} right={<LangSwitch compact />} />
             <PushToggle vapidKey={me.vapidPublicKey} />
-            <Disclosure icon="pin" title={t('Адрес')} hint={addrLine(me.user.addresses?.[0], false)}>
-              <AddressForm me={me} onSaved={reloadMe} />
+            <Disclosure
+              icon="pin"
+              title={(me.user.addresses?.length || 0) > 1 ? t('Адреса') : t('Адрес')}
+              hint={(me.user.addresses?.length || 0) > 1 ? t('{n} адреса', { n: me.user.addresses.length }) : addrLine(me.user.addresses?.[0], false)}
+            >
+              <AddressBook me={me} onSaved={reloadMe} />
             </Disclosure>
           </div>
 
@@ -219,33 +224,151 @@ export default function ClientPage() {
         />
       )}
     </div>
+    </ReloadMe.Provider>
   );
 }
 
-/** Read-only home address shown in order and subscription forms */
-function HomeAddress({ addr }: { addr: any }) {
+/** Reloads /api/me after an address is added from a form */
+const ReloadMe = createContext<() => void>(() => {});
+
+/** The address the next order goes to: the last one used, else the first saved */
+function defaultAddress(me: any) {
+  const list: any[] = me.user.addresses || [];
+  return list.find((a) => a.id === me.user.lastAddressId) || list[0];
+}
+
+function AddrText({ a }: { a: any }) {
   return (
-    <div className="card row" style={{ gap: 12 }}>
-      <IconBox n="pin" />
-      <div className="grow">
-        <b>{addr.street}, {addr.house}</b>
-        <div className="small muted">{[addr.entrance && t('подъезд {n}', { n: addr.entrance }), t('этаж {n}', { n: addr.floor }), t('кв. {n}', { n: addr.apt })].filter(Boolean).join(', ')}</div>
-      </div>
+    <span className="grow" style={{ minWidth: 0 }}>
+      <b className="ellipsis">{a.street}, {a.house}</b>
+      <span className="small muted ellipsis" style={{ display: 'block' }}>{[a.entrance && t('подъезд {n}', { n: a.entrance }), a.floor && t('этаж {n}', { n: a.floor }), a.apt && t('кв. {n}', { n: a.apt })].filter(Boolean).join(', ')}</span>
+    </span>
+  );
+}
+
+/**
+ * Address choice in the order and subscription forms: a dropdown of saved addresses
+ * with "+ Добавить адрес" at the bottom, which opens a compact new-address form.
+ */
+function AddressPicker({ me, value, onChange }: { me: any; value: any; onChange: (a: any) => void }) {
+  const onSaved = useContext(ReloadMe);
+  const list: any[] = me.user.addresses || [];
+  const [open, setOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
+  return (
+    <div className={`addr-dd ${open ? 'open' : ''}`}>
+      <button type="button" className="addr-dd-head" onClick={() => { setOpen(!open); setAdding(false); }} aria-expanded={open}>
+        <IconBox n="pin" />
+        <AddrText a={value} />
+        <I n="down" size={20} style={{ color: 'var(--muted)', transition: 'transform .2s', transform: open ? 'rotate(180deg)' : undefined }} />
+      </button>
+      {open && (
+        <div className="addr-dd-body">
+          {list.map((a) => (
+            <button key={a.id} type="button" className={`addr-opt ${a.id === value.id ? 'on' : ''}`} onClick={() => { onChange(a); setOpen(false); }}>
+              <span className="radio" aria-hidden />
+              <AddrText a={a} />
+            </button>
+          ))}
+          {adding ? (
+            <div className="addr-new">
+              <AddressForm
+                me={me}
+                onCancel={() => setAdding(false)}
+                onSaved={(a) => {
+                  onSaved();
+                  if (a) onChange(a);
+                  setAdding(false);
+                  setOpen(false);
+                }}
+              />
+            </div>
+          ) : (
+            list.length < MAX_ADDRESSES && (
+              <button type="button" className="addr-opt add" onClick={() => setAdding(true)}>
+                <span className="addr-plus"><I n="plus" size={18} stroke={2.4} /></span>
+                <b className="grow">{t('Добавить адрес')}</b>
+              </button>
+            )
+          )}
+        </div>
+      )}
     </div>
   );
 }
 
-/** Edit and save the client's single home address */
-function AddressForm({ me, onSaved }: { me: any; onSaved: () => void }) {
-  const [addr, setAddr] = useState<any>(emptyAddress(me.settings, me.user.addresses?.[0]));
+/** Profile: saved addresses, each opens for editing; "+" at the bottom adds one more */
+function AddressBook({ me, onSaved }: { me: any; onSaved: () => void }) {
+  const list: any[] = me.user.addresses || [];
+  const [openId, setOpenId] = useState<string | null>(null);
+  return (
+    <div className="addr-book">
+      {list.map((a) => (
+        <div key={a.id} className={`addr-item ${openId === a.id ? 'open' : ''}`}>
+          <button type="button" className="addr-opt" onClick={() => setOpenId(openId === a.id ? null : a.id)} aria-expanded={openId === a.id}>
+            <I n="pin" size={18} style={{ color: 'var(--g600)', flex: 'none' }} />
+            <AddrText a={a} />
+            <I n="down" size={18} style={{ color: 'var(--muted)', transition: 'transform .2s', transform: openId === a.id ? 'rotate(180deg)' : undefined }} />
+          </button>
+          {openId === a.id && (
+            <div className="addr-new">
+              <AddressForm
+                key={a.id}
+                me={me}
+                initial={a}
+                canDelete={list.length > 1}
+                onSaved={() => { onSaved(); setOpenId(null); }}
+              />
+            </div>
+          )}
+        </div>
+      ))}
+      {openId === 'new' ? (
+        <div className="addr-item open">
+          <div className="addr-opt add" style={{ cursor: 'default' }}>
+            <span className="addr-plus"><I n="plus" size={18} stroke={2.4} /></span>
+            <b className="grow">{t('Новый адрес')}</b>
+          </div>
+          <div className="addr-new">
+            <AddressForm me={me} onCancel={() => setOpenId(null)} onSaved={() => { onSaved(); setOpenId(null); }} />
+          </div>
+        </div>
+      ) : (
+        list.length < MAX_ADDRESSES && (
+          <button type="button" className="addr-opt add" onClick={() => setOpenId('new')}>
+            <span className="addr-plus"><I n="plus" size={18} stroke={2.4} /></span>
+            <b className="grow">{t('Добавить адрес')}</b>
+          </button>
+        )
+      )}
+    </div>
+  );
+}
+
+/** Add a new address (no initial) or edit / delete a saved one */
+function AddressForm({ me, initial, onSaved, onCancel, canDelete }: { me: any; initial?: any; onSaved: (a?: any) => void; onCancel?: () => void; canDelete?: boolean }) {
+  const [addr, setAddr] = useState<any>(emptyAddress(me.settings, initial || {}));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function save() {
     setBusy(true);
     setError('');
     try {
-      await api('/api/me', { body: { address: addr } });
+      const r = await api('/api/me', { body: { address: addr } });
       toast(t('Адрес сохранён'));
+      onSaved(r.address);
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function remove() {
+    if (!confirm(t('Удалить этот адрес?'))) return;
+    setBusy(true);
+    try {
+      await api('/api/me', { body: { removeAddress: initial.id } });
+      toast(t('Адрес удалён'));
       onSaved();
     } catch (e: any) {
       setError(e.message);
@@ -253,11 +376,18 @@ function AddressForm({ me, onSaved }: { me: any; onSaved: () => void }) {
       setBusy(false);
     }
   }
+  const ready = addr.street && addr.house;
   return (
     <div className="stack">
       <AddressFields addr={addr} setAddr={setAddr} settings={me.settings} />
       {error && <div className="error">{error}</div>}
-      <button className="btn block" onClick={save} disabled={busy}>{busy ? <span className="spin" /> : t('Сохранить адрес')}</button>
+      {ready && <button className="btn block" onClick={save} disabled={busy}>{busy ? <span className="spin" /> : t('Сохранить адрес')}</button>}
+      {(onCancel || (initial && canDelete)) && (
+        <div className="row between">
+          {onCancel ? <button type="button" className="btn plain sm" onClick={onCancel}>{t('Отмена')}</button> : <span />}
+          {initial && canDelete && <button type="button" className="btn plain sm" style={{ color: 'var(--danger)' }} onClick={remove} disabled={busy}><I n="trash" size={16} />{t('Удалить')}</button>}
+        </div>
+      )}
     </div>
   );
 }
@@ -367,10 +497,10 @@ function Stepper({ value, set, max }: { value: number; set: (n: number) => void;
 function NewOrder({ me, onCreated }: { me: any; onCreated: (o: any) => void }) {
   const settings: Settings = me.settings;
   const cur = settings.currency;
-  const addresses = me.user.addresses || [];
   // only household trash is offered now (recycling and bulky items were removed)
   const service: string = 'trash';
-  const addr = emptyAddress(settings, addresses[0]);
+  const [picked, setPicked] = useState<any>(() => defaultAddress(me));
+  const addr = emptyAddress(settings, (me.user.addresses || []).find((a: any) => a.id === picked?.id) || picked || defaultAddress(me));
   const bags = 1;
   const size = 'medium';
   const bulky = false;
@@ -432,7 +562,7 @@ function NewOrder({ me, onCreated }: { me: any; onCreated: (o: any) => void }) {
         </div>
       </div>
 
-      <HomeAddress addr={addr} />
+      <AddressPicker me={me} value={addr} onChange={setPicked} />
 
       {sundayNow && <div className="note row"><I n="info" size={18} />{t('По воскресеньям мы не выносим мусор. Выберите другой день')}</div>}
 
@@ -637,7 +767,8 @@ function Subscriptions({ me }: { me: any }) {
 function NewSubscription({ me, plan, onDone, onCancel }: { me: any; plan?: string; onDone: () => void; onCancel: () => void }) {
   const settings: Settings = me.settings;
   const service: string = 'trash';
-  const addr = emptyAddress(settings, me.user.addresses?.[0]);
+  const [picked, setPicked] = useState<any>(() => defaultAddress(me));
+  const addr = emptyAddress(settings, (me.user.addresses || []).find((a: any) => a.id === picked?.id) || picked || defaultAddress(me));
   // days are not chosen by the client: "daily" is Mon–Sat, for "3x a week" we assign the days
   const planKey = plan && SUB_PLANS[plan] ? plan : 'daily';
   const p = SUB_PLANS[planKey];
@@ -675,7 +806,7 @@ function NewSubscription({ me, plan, onDone, onCancel }: { me: any; plan?: strin
         <span style={{ fontWeight: 600 }}>{t('Количество мешков')}</span>
         <Stepper value={bags} set={setBags} max={settings.maxBags} />
       </div>
-      <HomeAddress addr={addr} />
+      <AddressPicker me={me} value={addr} onChange={setPicked} />
       <div className="tiles" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
         {PAYMENTS.map((p) => (
           <button key={p} type="button" className={`tile ${payment === p ? 'on' : ''}`} onClick={() => setPayment(p)} aria-pressed={payment === p} title={t(PAYMENT_LABEL[p])}>
