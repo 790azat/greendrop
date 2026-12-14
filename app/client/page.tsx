@@ -13,18 +13,13 @@ import {
 import { I, IconBox, PAY_ICON, PayMark, SERVICE_ICON } from '@/components/Icons';
 import { Onboarding } from '@/components/Onboarding';
 import { LangSwitch, useLang } from '@/components/i18n';
-import { DAY_OFF, MIN_SUB_DAYS, PAID_IN_APP, PAYMENTS, WORK_DAYS, localDay, PAYMENT_LABEL, SERVICES, isOnline, Settings, WEEKDAYS, money } from '@/lib/domain';
+import { DAY_OFF, SUB_PLANS, subPlan, PAID_IN_APP, PAYMENTS, localDay, PAYMENT_LABEL, SERVICES, isOnline, Settings, WEEKDAYS, money } from '@/lib/domain';
 
 const MapView = dynamic(() => import('@/components/MapView'), { ssr: false });
 const ACTIVE = (s: string) => !['done', 'cancelled'].includes(s);
 // old tab names (links, bookmarks) → the merged screens
 const TAB_ALIAS: Record<string, string> = { orders: 'new', home: 'new', new: 'new', subs: 'new' };
 const ON_STYLE = { background: 'var(--g50)', color: 'var(--g700)' };
-/** subscription plans offered from the main screen (days: 0 = Monday) */
-const PLANS = [
-  { key: 'daily', title: 'Каждый день, кроме воскресенья', days: [0, 1, 2, 3, 4, 5] },
-  { key: 'x3', title: '3 раза в неделю', days: [0, 2, 4] },
-];
 const PAY_SHORT: Record<string, string> = { wallet: 'Баланс', idram: 'Idram', telcell: 'Telcell', online: 'Картой', cash: 'Наличные', card: 'Перевод' };
 
 export default function ClientPage() {
@@ -628,10 +623,9 @@ function Subscriptions({ me }: { me: any }) {
                 </div>
                 <span className={`badge ${s.active ? 'green' : 'gray'}`}>{s.active ? t('Активна') : t('На паузе')}</span>
               </div>
-              <div className="chips">
-                {WORK_DAYS.map((i) => (
-                  <span key={i} className={`chip ${s.days.includes(i) ? 'on' : ''}`} style={{ padding: '4px 10px' }}>{t(WEEKDAYS[i])}</span>
-                ))}
+              <div className="small">
+                <b>{t(SUB_PLANS[subPlan(s)].title)}</b>
+                <span className="muted"> · {s.days.map((d: number) => t(WEEKDAYS[d])).join(', ')}</span>
               </div>
               <div className="row between">
                 <div className="meta">
@@ -650,13 +644,13 @@ function Subscriptions({ me }: { me: any }) {
         </>
       )}
       <div className="menu" style={{ boxShadow: 'none' }}>
-        {PLANS.map((p) => (
+        {Object.entries(SUB_PLANS).map(([key, p]) => (
           <MenuRow
-            key={p.key}
+            key={key}
             icon="calendar"
             title={t(p.title)}
-            hint={`${p.days.map((d) => t(WEEKDAYS[d])).join(', ')} · ≈ ${t('{sum} в месяц', { sum: money(Math.round(perVisit * p.days.length * 4.3), settings.currency) })}`}
-            onClick={() => setPlan(p.key)}
+            hint={`${t(p.hint)} · ≈ ${t('{sum} в месяц', { sum: money(Math.round(perVisit * p.perWeek * 4.3), settings.currency) })}`}
+            onClick={() => setPlan(key)}
           />
         ))}
       </div>
@@ -668,8 +662,9 @@ function NewSubscription({ me, plan, onDone, onCancel }: { me: any; plan?: strin
   const settings: Settings = me.settings;
   const service: string = 'trash';
   const addr = emptyAddress(settings, me.user.addresses?.[0]);
-  const [days, setDays] = useState<number[]>(PLANS.find((x) => x.key === plan)?.days || [0, 2, 4]);
-  const workDays = days.filter((d) => WORK_DAYS.includes(d));
+  // days are not chosen by the client: "daily" is Mon–Sat, for "3x a week" we assign the days
+  const planKey = plan && SUB_PLANS[plan] ? plan : 'daily';
+  const p = SUB_PLANS[planKey];
   // pickup time is not chosen by the client; the server uses its default
   const time = '09:00';
   const [bags, setBags] = useState(1);
@@ -680,7 +675,7 @@ function NewSubscription({ me, plan, onDone, onCancel }: { me: any; plan?: strin
   async function save() {
     setError('');
     try {
-      await api('/api/subscriptions', { body: { service, address: addr, days: workDays, time, bags, payment } });
+      await api('/api/subscriptions', { body: { service, plan: planKey, address: addr, time, bags, payment } });
       onDone();
     } catch (e: any) {
       setError(e.message);
@@ -688,14 +683,16 @@ function NewSubscription({ me, plan, onDone, onCancel }: { me: any; plan?: strin
   }
   return (
     <div className="stack">
-      <SectionTitle icon="repeat">{t(PLANS.find((x) => x.key === plan)?.title || 'Новая подписка')}</SectionTitle>
-      <div className="small muted">{t('Выносим мусор по расписанию, вам ничего не нужно заказывать. Скидка {p}% на каждый вынос. Заказ создаётся автоматически утром в выбранные дни.', { p: settings.subscriptionDiscountPercent })}</div>
-      <div>
-        <div className="small" style={{ marginBottom: 6, color: workDays.length < MIN_SUB_DAYS ? 'var(--danger)' : 'var(--muted)' }}>{t('Дни недели')} · {t('минимум {n} дня, по воскресеньям не выносим', { n: MIN_SUB_DAYS })}</div>
-        <div className="chips">
-          {WORK_DAYS.map((i) => WEEKDAYS[i]).map((d, i) => (
-            <button key={d} type="button" className={`chip ${days.includes(i) ? 'on' : ''}`} onClick={() => setDays(days.includes(i) ? days.filter((x) => x !== i) : [...days, i])}>{t(d)}</button>
-          ))}
+      <SectionTitle icon="repeat">{t(p.title)}</SectionTitle>
+      <div className="small muted">{t('Выносим мусор по расписанию, вам ничего не нужно заказывать. Скидка {p}% на каждый вынос. Заказ создаётся автоматически утром в дни выноса.', { p: settings.subscriptionDiscountPercent })}</div>
+      <div className="card" style={{ background: 'var(--g50)', boxShadow: 'none' }}>
+        <div className="row" style={{ gap: 10 }}>
+          <I n="calendar" size={18} />
+          <div className="small">
+            {p.companyPicks
+              ? t('3 выноса в неделю. Дни подберём мы под маршрут курьера и сообщим вам. По воскресеньям не выносим.')
+              : t('Выносим с понедельника по субботу. По воскресеньям не выносим.')}
+          </div>
         </div>
       </div>
       <div className="row between">
@@ -717,10 +714,10 @@ function NewSubscription({ me, plan, onDone, onCancel }: { me: any; plan?: strin
           <span className="price">{money(qt.total, settings.currency)}</span>
         </div>
       )}
-      {qt && <div className="small muted">≈ {t('{sum} в месяц', { sum: money(qt.total * workDays.length * 4.3, settings.currency) })}</div>}
+      {qt && <div className="small muted">≈ {t('{sum} в месяц', { sum: money(qt.total * p.perWeek * 4.3, settings.currency) })}</div>}
       {error && <div className="error">{error}</div>}
       <div className="row">
-        <button className="btn grow" onClick={save} disabled={workDays.length < MIN_SUB_DAYS}>{t('Оформить подписку')}</button>
+        <button className="btn grow" onClick={save}>{t('Оформить подписку')}</button>
         <button className="btn plain" onClick={onCancel}>{t('Отмена')}</button>
       </div>
     </div>
